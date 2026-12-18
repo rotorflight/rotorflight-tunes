@@ -1,6 +1,6 @@
 //! The start page, the tune sheet and reporting a tune.
 
-use axum::extract::{Form, Path, State};
+use axum::extract::{Form, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use serde::Deserialize;
@@ -9,7 +9,7 @@ use crate::db::{self, Shared};
 use crate::html::{self, Head, error_page, escape, icon, time};
 use crate::spam::Action;
 use crate::tune::{AxisGains, AxisRates, PidProfile, RateProfile, Servo, Tune, rates_labels};
-use crate::{AppState, Sender, admin, same_origin};
+use crate::{AppState, Sender, admin, auth, cli, same_origin};
 
 const REPORT_REASONS: [(&str, &str); 4] = [
     ("spam", "Spam or advertising"),
@@ -18,28 +18,118 @@ const REPORT_REASONS: [(&str, &str); 4] = [
     ("nonsense", "Not a real tune"),
 ];
 
-pub async fn home(State(app): State<AppState>) -> Response {
+#[derive(Deserialize)]
+pub struct Search {
+    #[serde(default)]
+    q: String,
+}
+
+const MAX_RESULTS: i64 = 60;
+const MAX_FEATURED: i64 = 60;
+
+/// A tune in a list.
+fn card(shared: &Shared) -> String {
+    let Ok(tune) = serde_json::from_str::<Tune>(&shared.tune) else {
+        eprintln!("unreadable tune {}", shared.id);
+        return String::new();
+    };
+    let pro = if shared.featured {
+        format!(r#"<span class="tag tag-pro">{} Pro pilot</span>"#, icon("award"))
+    } else {
+        String::new()
+    };
+    let pilot = if tune.pilot.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<span class="tune-pilot">{}</span>"#, escape(&tune.pilot))
+    };
+    format!(
+        r#"<li><a class="tune-card" href="/t/{id}"><strong>{model}</strong>{pilot}<span class="muted">{facts}</span>
+<span class="tune-foot muted">{date}{pro}</span></a></li>"#,
+        id = escape(&shared.id),
+        model = escape(&tune.model),
+        facts = escape(&describe(&tune)),
+        date = time(shared.created_at),
+    )
+}
+
+fn cards(heading: &str, icon_name: &str, tunes: &[Shared], empty: &str) -> String {
+    let list: String = tunes.iter().map(card).collect();
+    let content = if list.is_empty() {
+        format!(r#"<p class="card-body muted">{empty}</p>"#)
+    } else {
+        format!(r#"<ul class="card-body tune-cards">{list}</ul>"#)
+    };
+    format!(
+        r#"<section class="card"><h2 class="card-header">{} {heading}</h2>{content}</section>"#,
+        icon(icon_name)
+    )
+}
+
+/// The start page: the search, and the pro pilot tunes or what was found.
+pub async fn home(State(app): State<AppState>, headers: HeaderMap, Query(search): Query<Search>) -> Response {
     let base = &app.config.base_url;
+    let query = db::search_query(&search.q);
+    let tunes = {
+        let conn = app.db.lock().unwrap();
+        match &query {
+            Some(query) => db::search(&conn, query, false, MAX_RESULTS),
+            None => db::featured(&conn, MAX_FEATURED),
+        }
+    };
+    let tunes = match tunes {
+        Ok(tunes) => tunes,
+        Err(e) => {
+            eprintln!("database error: {e}");
+            return error_page(StatusCode::INTERNAL_SERVER_ERROR, "The database can't be read.");
+        }
+    };
     let head = Head {
-        description: "Share your helicopter's Rotorflight tune with a link.".into(),
+        title: if query.is_some() {
+            "Search".into()
+        } else {
+            String::new()
+        },
+        description: "Rotorflight tunes of pro pilots and the community, and a link for your own.".into(),
         url: base.clone(),
         image: format!("{base}/assets/favicon.png"),
-        ..Head::default()
+        admin: auth::current_admin(&app, &headers).is_some(),
     };
-    let body = format!(
+    let hero = format!(
         r#"<section class="hero"><p class="eyebrow">Rotorflight Tunes</p>
-<h1>Share your tune with a link</h1>
-<p class="lead">PID profiles, rates, governor and setup of your helicopter on one sheet, straight from the flight controller.</p></section>
-<section class="card"><h2 class="card-header">{share} How to share</h2><ol class="card-body steps">
+<h1>Find a tune for your helicopter</h1>
+<p class="lead">PID profiles, rates, governor and setup on one sheet, shared straight from the flight controller.</p>
+{}</section>"#,
+        html::search_form("/", &search.q)
+    );
+    if query.is_some() {
+        let heading = match tunes.len() as i64 {
+            1 => "1 tune found".to_string(),
+            MAX_RESULTS => format!("The best {MAX_RESULTS} matches"),
+            n => format!("{n} tunes found"),
+        };
+        let empty =
+            r#"Try fewer or shorter words, such as only the model. Or look at the <a href="/">pro pilot tunes</a>."#;
+        let body = hero + &cards(&heading, "search", &tunes, empty);
+        return ([("x-robots-tag", "noindex")], Html(html::page(&head, &body))).into_response();
+    }
+    let pro = cards(
+        "Pro pilot tunes, chosen by the Rotorflight team",
+        "award",
+        &tunes,
+        "The Rotorflight team hasn't chosen any yet.",
+    );
+    let body = format!(
+        r#"{hero}{pro}<section class="card"><h2 class="card-header">{share} Share yours</h2><ol class="card-body steps">
 <li>Connect your helicopter in the Rotorflight Configurator.</li>
 <li>Open the <strong>Profiles</strong> tab and press <strong>Share tune</strong>.</li>
 <li>Choose the profiles, add your setup, and send the link to whoever should see it.</li></ol></section>
 <section class="card"><h2 class="card-header">{link} Good to know</h2><ul class="card-body facts">
-<li>There is no list of tunes. Only people with the link can find yours, and search engines are told not to list it.</li>
+<li>A tune fits one helicopter. Check every value before you fly someone else's.</li>
+<li>You decide whether the search can find your tune or only people with the link. Search engines are told not to list any.</li>
 <li>You don't need an account. The Configurator you shared from can delete the tune again.</li>
 <li>A tune that nobody opens for a year is deleted.</li>
-<li>Your IP address is not stored. For {sender_days} days the server keeps a coded mark of who sent a tune, to clean up after spammers.</li>
-<li>A tune fits one helicopter. Check every value before you fly someone else's.</li></ul></section>"#,
+<li>Your IP address is not stored. For {sender_days} days the server keeps a coded mark of who sent a tune, to clean up after spammers.</li></ul></section>"#,
         share = icon("share"),
         link = icon("link"),
         sender_days = db::SENDER_DAYS,
@@ -49,7 +139,8 @@ pub async fn home(State(app): State<AppState>) -> Response {
 
 const GONE: &str = "This tune doesn't exist (any more). Whoever shared it may have deleted it.";
 
-pub async fn view(State(app): State<AppState>, sender: Sender, Path(id): Path<String>, headers: HeaderMap) -> Response {
+pub async fn view(State(app): State<AppState>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    let is_admin = auth::current_admin(&app, &headers).is_some();
     let found = {
         let conn = app.db.lock().unwrap();
         let found = db::get(&conn, &id);
@@ -63,7 +154,7 @@ pub async fn view(State(app): State<AppState>, sender: Sender, Path(id): Path<St
     };
     let shared = match found {
         // Admins can look at a hidden tune before they decide.
-        Ok(Some(shared)) if !shared.hidden || admin::authorize(&app, &sender, &headers).is_ok() => shared,
+        Ok(Some(shared)) if !shared.hidden || is_admin => shared,
         Ok(_) => return error_page(StatusCode::NOT_FOUND, GONE),
         Err(e) => {
             eprintln!("database error: {e}");
@@ -85,17 +176,36 @@ pub async fn view(State(app): State<AppState>, sender: Sender, Path(id): Path<St
         description: describe(&tune),
         url: format!("{base}/t/{}", shared.id),
         image: format!("{base}/assets/favicon.png"),
+        admin: is_admin,
+    };
+    let admin_bar = if is_admin {
+        format!(
+            r#"<section class="admin-bar"><div>{}</div><div class="admin-actions">{}</div></section>"#,
+            admin::tags(&shared),
+            admin::actions(&shared)
+        )
+    } else {
+        String::new()
+    };
+    let visibility = match (shared.featured, shared.listed) {
+        (true, _) => format!(
+            r#"<span class="tag tag-pro">{} Pro pilot</span> Chosen by the Rotorflight team."#,
+            icon("award")
+        ),
+        (_, true) => "Everyone can see this tune and find it in the search.".to_string(),
+        (_, false) => "Anyone with the link can see this tune.".to_string(),
     };
     let reasons: String = REPORT_REASONS
         .iter()
         .map(|(value, label)| format!(r#"<option value="{value}">{label}</option>"#))
         .collect();
     let body = format!(
-        r#"<div class="actions"><p class="muted">Anyone with the link can see this tune.</p>
+        r#"{admin_bar}<div class="actions"><p class="muted">{visibility}</p>
 <button class="button" type="button" data-copy="{url}" hidden>{copy}<span>Copy link</span></button>
 <button class="button button-secondary" type="button" data-save-image hidden>{image}<span>Save as image</span></button></div>
 <div class="sheet-frame">{sheet}</div>
 <p class="muted note">This tune was made for one helicopter. Check every value before you fly it on another.</p>
+{cli}
 <details class="report"><summary>{flag} Report this tune</summary>
 <form method="post" action="/t/{id}/report"><label for="reason">What's wrong with it?</label>
 <select id="reason" name="reason">{reasons}</select><button class="button button-secondary">Send report</button></form></details>"#,
@@ -105,12 +215,45 @@ pub async fn view(State(app): State<AppState>, sender: Sender, Path(id): Path<St
         flag = icon("flag"),
         id = escape(&shared.id),
         sheet = sheet(&tune, &shared),
+        cli = cli_section(&tune, &head.url),
     );
     (
         [("x-robots-tag", "noindex, nofollow"), ("cache-control", "no-cache")],
         Html(html::page(&head, &body)),
     )
         .into_response()
+}
+
+/// The tune as CLI commands, to copy.
+fn cli_section(tune: &Tune, url: &str) -> String {
+    let numbers = |list: Vec<u8>| {
+        let list: Vec<String> = list.iter().map(u8::to_string).collect();
+        let plural = if list.len() > 1 { "s" } else { "" };
+        format!("{plural} {}", list.join(", "))
+    };
+    let firmware = if tune.firmware.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<li>They come from firmware {}. Other versions may not know every setting.</li>",
+            escape(&tune.firmware)
+        )
+    };
+    format!(
+        r#"<section class="cli card"><h2 class="card-header">{icon} Settings for the CLI
+<button class="button button-small" type="button" data-copy-from="cli" hidden>{copy}<span>Copy commands</span></button></h2>
+<div class="card-body"><ul class="facts">
+<li>Back up your own settings first, with <code>diff all</code> in the Configurator's CLI tab.</li>
+<li>Paste these commands there. They overwrite PID profile{pids} and rate profile{rates}.</li>
+<li>If there is no error, type <code>save</code>. Otherwise type <code>exit</code>, and nothing is saved.</li>
+<li>They only set the gains, bandwidths, governor and rates on the sheet. Everything else stays as it is on your helicopter, such as the other settings of these profiles, servos, gearing and receiver.</li>{firmware}</ul>
+<pre id="cli" tabindex="0">{commands}</pre></div></section>"#,
+        icon = icon("terminal"),
+        copy = icon("copy"),
+        pids = numbers(tune.pid_profiles.iter().map(|p| p.index).collect()),
+        rates = numbers(tune.rate_profiles.iter().map(|r| r.index).collect()),
+        commands = escape(&cli::commands(tune, url)),
+    )
 }
 
 #[derive(Deserialize)]
@@ -152,7 +295,7 @@ pub async fn report(
                 StatusCode::OK,
                 "flag",
                 "Thank you",
-                "The admins will see your report. A tune that several visitors report is hidden right away.",
+                "The Rotorflight team will see your report. Until they have decided, the search doesn't show this tune.",
             )
         }
         Err(e) => {

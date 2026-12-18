@@ -2,16 +2,19 @@
 //! these layers do the work instead:
 //!
 //! 1. **Nothing to gain** (tune.rs, pages.rs): a tune is numbers plus a few
-//!    short texts that can't contain links. There is no public list, and the
-//!    pages tell search engines not to index them.
+//!    short texts that can't contain links. Pages tell search engines not to
+//!    index them. Our own search only shows what someone looks for: there is
+//!    no list of new tunes to get onto, and only admins choose what the start
+//!    page shows.
 //! 2. **Proof of work** (here): every share costs the sender's computer some
 //!    work, about a second for a pilot. It gets harder for a sender who
 //!    shares a lot, and for everyone while the whole site is being flooded.
 //! 3. **Limits** (here): per sender and for the whole site, so a flood stays
 //!    small whatever it costs.
 //! 4. **Duplicates** (api.rs): the same tune again gives the existing link.
-//! 5. **Reports** (pages.rs): a tune that several visitors report is hidden
-//!    until an admin has looked at it.
+//! 5. **Reports** (pages.rs, db.rs): one report takes a tune out of the
+//!    search, and one that several visitors report is hidden, until an admin
+//!    has looked at it.
 //! 6. **Admins** (admin.rs) can hide and delete, also everything from one
 //!    sender at once.
 
@@ -41,7 +44,6 @@ pub struct Limits {
     pub site_shares_per_hour: usize,
     pub site_shares_per_day: usize,
     pub reports_per_day: usize,
-    pub admin_failures_per_hour: usize,
 }
 
 pub const LIMITS: Limits = Limits {
@@ -50,14 +52,12 @@ pub const LIMITS: Limits = Limits {
     site_shares_per_hour: 120,
     site_shares_per_day: 600,
     reports_per_day: 10,
-    admin_failures_per_hour: 10,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Action {
     Share,
     Report,
-    AdminFailure,
 }
 
 #[derive(Default)]
@@ -183,7 +183,6 @@ impl Guard {
         let (max, window) = match action {
             Action::Share => (LIMITS.shares_per_day, DAY),
             Action::Report => (LIMITS.reports_per_day, DAY),
-            Action::AdminFailure => (LIMITS.admin_failures_per_hour, HOUR),
         };
         let state = self.state.lock().unwrap();
         state

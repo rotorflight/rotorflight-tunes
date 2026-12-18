@@ -9,6 +9,8 @@
 
 mod admin;
 mod api;
+mod auth;
+mod cli;
 mod db;
 mod html;
 mod pages;
@@ -36,6 +38,7 @@ const CLEANUP_INTERVAL: Duration = Duration::from_secs(3600);
 /// A full tune is about 5 KB.
 const MAX_BODY: usize = 16 << 10;
 
+#[derive(Clone)]
 pub struct Config {
     pub listen: SocketAddr,
     /// Public URL without a trailing slash.
@@ -43,8 +46,12 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// Take the client address from X-Forwarded-For, behind a proxy.
     pub trust_forwarded_for: bool,
-    /// For /admin; without one that page doesn't exist.
-    pub admin_password: Option<String>,
+    /// GitHub accounts (numeric user IDs or logins) that may use /admin.
+    pub admins: Vec<String>,
+    /// Client ID and secret of the GitHub OAuth app they sign in with.
+    pub github_app: Option<(String, String)>,
+    /// Local development only: signs in as this login without GitHub.
+    pub dev_user: Option<String>,
     /// Leading zero bits of the proof of work, see spam.rs.
     pub difficulty: u32,
     /// All tunes together; at about 5 KB each this is 250 MB.
@@ -60,7 +67,9 @@ impl Default for Config {
             base_url: "http://localhost:8767".into(),
             data_dir: PathBuf::from("data"),
             trust_forwarded_for: false,
-            admin_password: None,
+            admins: Vec::new(),
+            github_app: None,
+            dev_user: None,
             difficulty: spam::BASE_DIFFICULTY,
             max_tunes: 50_000,
             hide_at_reports: 3,
@@ -68,10 +77,24 @@ impl Default for Config {
     }
 }
 
+impl Config {
+    /// A numeric entry matches the GitHub user ID, which never changes;
+    /// anything else matches the login, which can be renamed and then taken
+    /// by someone else.
+    pub fn is_admin(&self, user: &auth::User) -> bool {
+        self.admins.iter().any(|a| match a.parse::<i64>() {
+            Ok(id) => id == user.id,
+            Err(_) => a.eq_ignore_ascii_case(&user.login),
+        })
+    }
+}
+
 pub struct App {
     pub config: Config,
     pub db: Mutex<rusqlite::Connection>,
     pub guard: spam::Guard,
+    /// For GitHub.
+    pub http: reqwest::Client,
     pub started: Instant,
 }
 
@@ -82,7 +105,18 @@ impl App {
         std::fs::create_dir_all(&config.data_dir)?;
         let conn = db::open(&config.data_dir.join("tunes.sqlite3")).map_err(std::io::Error::other)?;
         let secret = db::secret(&conn).map_err(std::io::Error::other)?;
+        // TLS uses ring rather than reqwest's default aws-lc, which is much
+        // heavier to build. Fails harmlessly if it is already installed (tests
+        // create several Apps).
+        #[allow(deprecated)] // For its lack of post-quantum algorithms.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("rotorflight-tunes/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(15))
+            .build()
+            .map_err(std::io::Error::other)?;
         Ok(App {
+            http,
             guard: spam::Guard::new(&secret, config.difficulty),
             config,
             db: Mutex::new(conn),
@@ -145,6 +179,9 @@ pub fn router(app: AppState) -> Router {
         )
         .route("/admin", get(admin::page))
         .route("/admin/{action}", post(admin::act))
+        .route("/auth/login", get(auth::login))
+        .route("/auth/callback", get(auth::callback))
+        .route("/auth/logout", post(auth::logout))
         .route("/health", get(health))
         .route("/assets/{name}", get(asset))
         .fallback(|| async { html::error_page(StatusCode::NOT_FOUND, "This page doesn't exist.") })
@@ -220,8 +257,13 @@ Usage: rotorflight-tunes [OPTIONS]
   --difficulty BITS        proof of work per share, in leading zero bits (default 18)
   --max-tunes N            all tunes together (default 50000)
   --hide-at-reports N      hide a tune once N visitors have reported it (default 3)
+  --admin ID|LOGIN         GitHub account that may use /admin (repeatable); prefer the
+                           numeric user ID, which can't change hands like a login
+  --dev-user LOGIN         local development only (localhost --base-url): signing in signs
+                           in as LOGIN, with the user ID 1, without GitHub
 
-TUNES_ADMIN_PASSWORD in the environment turns on /admin (any user name).";
+Admins sign in with the GitHub OAuth app in ROTORFLIGHT_GITHUB_CLIENT_ID and
+ROTORFLIGHT_GITHUB_CLIENT_SECRET (environment). Its callback URL is <base-url>/auth/callback.";
 
 fn parse_args() -> Config {
     let mut config = Config::default();
@@ -247,6 +289,8 @@ fn parse_args() -> Config {
             "--difficulty" => config.difficulty = parsed!(),
             "--max-tunes" => config.max_tunes = parsed!(),
             "--hide-at-reports" => config.hide_at_reports = parsed!(),
+            "--admin" => config.admins.push(value()),
+            "--dev-user" => config.dev_user = Some(value()),
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);
@@ -254,7 +298,14 @@ fn parse_args() -> Config {
             other => fail(format!("unknown argument: {other}")),
         }
     }
-    config.admin_password = std::env::var("TUNES_ADMIN_PASSWORD").ok().filter(|p| !p.is_empty());
+    let local = ["http://localhost", "http://127.0.0.1"]
+        .iter()
+        .any(|l| config.base_url == *l || config.base_url.starts_with(&format!("{l}:")));
+    if config.dev_user.is_some() && (!local || config.trust_forwarded_for) {
+        fail("--dev-user only works for local development, with a http://localhost --base-url".into());
+    }
+    let variable = |name| std::env::var(name).ok().filter(|v| !v.is_empty());
+    config.github_app = variable("ROTORFLIGHT_GITHUB_CLIENT_ID").zip(variable("ROTORFLIGHT_GITHUB_CLIENT_SECRET"));
     config
 }
 
@@ -278,8 +329,8 @@ async fn main() {
     let config = parse_args();
     let listen = config.listen;
     println!("serving {}", config.base_url);
-    if config.admin_password.is_none() {
-        eprintln!("warning: TUNES_ADMIN_PASSWORD not set, there is no /admin");
+    if config.admins.is_empty() || (config.github_app.is_none() && config.dev_user.is_none()) {
+        eprintln!("warning: no --admin, or ROTORFLIGHT_GITHUB_CLIENT_ID / _SECRET not set: nobody can use /admin");
     }
     let app = Arc::new(App::new(config).expect("failed to open the data directory"));
 

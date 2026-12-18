@@ -1,8 +1,11 @@
-//! SQLite storage: the shared tunes and the reports about them.
+//! SQLite storage: the shared tunes, the reports about them and the admins'
+//! sessions.
 
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
+
+use crate::auth::User;
 
 const DAY: i64 = 24 * 3600;
 
@@ -13,6 +16,8 @@ pub const HIDDEN_DAYS: i64 = 90;
 /// How long a tune is marked with who sent it (a keyed hash, see spam.rs), so
 /// a wave of spam can be removed at once.
 pub const SENDER_DAYS: i64 = 7;
+/// How long an admin stays signed in.
+pub const SESSION_SECONDS: i64 = 30 * DAY;
 
 pub fn now() -> i64 {
     std::time::SystemTime::now()
@@ -47,11 +52,14 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
              value TEXT NOT NULL
          );
          CREATE TABLE IF NOT EXISTS tunes (
-             id TEXT PRIMARY KEY,
+             number INTEGER PRIMARY KEY,          -- the search table's rowid
+             id TEXT NOT NULL UNIQUE,
              tune TEXT NOT NULL,                  -- JSON, see tune.rs
              hash TEXT NOT NULL UNIQUE,           -- SHA-256 of tune
              delete_key_hash TEXT NOT NULL,       -- SHA-256 of the key the sharer got
              sender TEXT,                         -- keyed hash, for SENDER_DAYS
+             listed INTEGER NOT NULL,             -- the pilot wants it to be found
+             featured_at INTEGER,                 -- chosen as a pro pilot tune
              hidden INTEGER NOT NULL DEFAULT 0,
              reviewed INTEGER NOT NULL DEFAULT 0, -- an admin found it fine: reports don't hide it
              created_at INTEGER NOT NULL,
@@ -64,8 +72,22 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
              created_at INTEGER NOT NULL,
              PRIMARY KEY (tune_id, reporter)
          );
+         CREATE TABLE IF NOT EXISTS sessions (
+             token_hash TEXT PRIMARY KEY,
+             user_id INTEGER NOT NULL,            -- on GitHub
+             login TEXT NOT NULL,
+             expires_at INTEGER NOT NULL
+         );
+         -- Every tune, also those that aren't listed, for the admins.
+         CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5 (
+             model, pilot, parts, prefix = '1 2 3'
+         );
+         CREATE TRIGGER IF NOT EXISTS tune_deleted AFTER DELETE ON tunes BEGIN
+             DELETE FROM search WHERE rowid = old.number;
+         END;
          CREATE INDEX IF NOT EXISTS tunes_by_creation ON tunes(created_at);
-         CREATE INDEX IF NOT EXISTS tunes_by_sender ON tunes(sender);",
+         CREATE INDEX IF NOT EXISTS tunes_by_sender ON tunes(sender);
+         CREATE INDEX IF NOT EXISTS tunes_featured ON tunes(featured_at) WHERE featured_at IS NOT NULL;",
     )?;
     Ok(conn)
 }
@@ -89,11 +111,14 @@ pub struct Shared {
     pub created_at: i64,
     pub reports: i64,
     pub reasons: String,
+    pub listed: bool,
+    pub featured: bool,
 }
 
 const SELECT: &str = "SELECT id, tune, delete_key_hash, sender, hidden, reviewed, created_at,
     (SELECT COUNT(*) FROM reports WHERE tune_id = id) AS reports,
-    (SELECT COALESCE(GROUP_CONCAT(DISTINCT reason), '') FROM reports WHERE tune_id = id) AS reasons
+    (SELECT COALESCE(GROUP_CONCAT(DISTINCT reason), '') FROM reports WHERE tune_id = id) AS reasons,
+    listed, featured_at IS NOT NULL
     FROM tunes";
 
 fn shared(row: &Row) -> rusqlite::Result<Shared> {
@@ -107,23 +132,91 @@ fn shared(row: &Row) -> rusqlite::Result<Shared> {
         created_at: row.get(6)?,
         reports: row.get(7)?,
         reasons: row.get(8)?,
+        listed: row.get(9)?,
+        featured: row.get(10)?,
     })
 }
 
-pub fn insert(
-    conn: &Connection,
-    id: &str,
-    tune: &str,
-    hash: &str,
-    delete_key_hash: &str,
-    sender: &str,
-) -> rusqlite::Result<()> {
+pub struct NewTune<'a> {
+    pub id: &'a str,
+    pub tune: &'a str,
+    pub hash: &'a str,
+    pub delete_key_hash: &'a str,
+    pub sender: &'a str,
+    pub listed: bool,
+    /// What the search looks at: model, pilot and everything else.
+    pub search: [&'a str; 3],
+}
+
+pub fn insert(conn: &Connection, new: &NewTune) -> rusqlite::Result<()> {
+    let transaction = conn.unchecked_transaction()?;
     conn.execute(
-        "INSERT INTO tunes (id, tune, hash, delete_key_hash, sender, created_at, last_viewed)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-        params![id, tune, hash, delete_key_hash, sender, now()],
+        "INSERT INTO tunes (id, tune, hash, delete_key_hash, sender, listed, created_at, last_viewed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+        params![
+            new.id,
+            new.tune,
+            new.hash,
+            new.delete_key_hash,
+            new.sender,
+            new.listed,
+            now()
+        ],
     )?;
-    Ok(())
+    let [model, pilot, parts] = new.search;
+    conn.execute(
+        "INSERT INTO search (rowid, model, pilot, parts) VALUES (?1, ?2, ?3, ?4)",
+        params![conn.last_insert_rowid(), model, pilot, parts],
+    )?;
+    transaction.commit()
+}
+
+/// What someone typed, as an FTS5 query: every word has to be in the tune, at
+/// least as the beginning of one. None if there is no word in it.
+pub fn search_query(text: &str) -> Option<String> {
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .take(8)
+        // Only letters and digits, so nothing can end the quotes.
+        .map(|word| format!("\"{}\"*", word.chars().take(40).collect::<String>()))
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
+/// Tunes that match, the best first. Visitors only find listed tunes that
+/// nobody has reported, unless an admin found them fine.
+pub fn search(conn: &Connection, query: &str, everything: bool, limit: i64) -> rusqlite::Result<Vec<Shared>> {
+    // The model counts most, then the pilot.
+    conn.prepare(&format!(
+        "{SELECT} JOIN search ON search.rowid = number WHERE search MATCH ?1
+         AND (?2 OR (listed AND NOT hidden AND (reviewed OR NOT EXISTS (SELECT 1 FROM reports WHERE tune_id = id))))
+         ORDER BY featured_at IS NULL, bm25(search, 10, 5, 1), created_at DESC LIMIT ?3"
+    ))?
+    .query_map(params![query, everything, limit], shared)?
+    .collect()
+}
+
+/// The pro pilot tunes, the latest choice first.
+pub fn featured(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<Shared>> {
+    conn.prepare(&format!(
+        "{SELECT} WHERE featured_at IS NOT NULL AND NOT hidden ORDER BY featured_at DESC, number DESC LIMIT ?1"
+    ))?
+    .query_map([limit], shared)?
+    .collect()
+}
+
+/// Puts a tune on the start page or takes it off. That also approves it, so
+/// reports can't remove it. Only for tunes that are listed and not hidden.
+pub fn set_featured(conn: &Connection, id: &str, featured: bool) -> rusqlite::Result<usize> {
+    if featured {
+        conn.execute(
+            "UPDATE tunes SET featured_at = ?2, reviewed = 1 WHERE id = ?1 AND listed AND NOT hidden",
+            params![id, now()],
+        )
+    } else {
+        conn.execute("UPDATE tunes SET featured_at = NULL WHERE id = ?1", [id])
+    }
 }
 
 pub fn get(conn: &Connection, id: &str) -> rusqlite::Result<Option<Shared>> {
@@ -155,12 +248,12 @@ pub fn delete_from_sender(conn: &Connection, sender: &str) -> rusqlite::Result<u
 }
 
 /// An admin's decision about a tune.
-pub fn set_hidden(conn: &Connection, id: &str, hidden: bool) -> rusqlite::Result<bool> {
-    let changed = conn.execute(
-        "UPDATE tunes SET hidden = ?2, reviewed = NOT ?2, last_viewed = ?3 WHERE id = ?1",
+pub fn set_hidden(conn: &Connection, id: &str, hidden: bool) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE tunes SET hidden = ?2, reviewed = NOT ?2, last_viewed = ?3,
+             featured_at = CASE WHEN ?2 THEN NULL ELSE featured_at END WHERE id = ?1",
         params![id, hidden, now()],
-    )?;
-    Ok(changed > 0)
+    )
 }
 
 /// Files a report, one per visitor and tune. Hides the tune once `hide_at`
@@ -211,16 +304,45 @@ pub fn totals(conn: &Connection) -> rusqlite::Result<Totals> {
     )
 }
 
-/// Deletes tunes nobody opens any more and old hidden ones, and forgets senders.
+pub fn create_session(conn: &Connection, token_hash: &str, user: &User) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO sessions (token_hash, user_id, login, expires_at) VALUES (?1, ?2, ?3, ?4)",
+        params![token_hash, user.id, user.login, now() + SESSION_SECONDS],
+    )?;
+    Ok(())
+}
+
+pub fn session(conn: &Connection, token_hash: &str) -> rusqlite::Result<Option<User>> {
+    conn.query_row(
+        "SELECT user_id, login FROM sessions WHERE token_hash = ?1 AND expires_at > ?2",
+        params![token_hash, now()],
+        |row| {
+            Ok(User {
+                id: row.get(0)?,
+                login: row.get(1)?,
+            })
+        },
+    )
+    .optional()
+}
+
+pub fn delete_session(conn: &Connection, token_hash: &str) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [token_hash])?;
+    Ok(())
+}
+
+/// Deletes tunes nobody opens any more (but no pro pilot tunes) and old hidden
+/// ones, and forgets senders and expired sessions.
 pub fn cleanup(conn: &Connection) -> rusqlite::Result<usize> {
     let now = now();
     let deleted = conn.execute(
-        "DELETE FROM tunes WHERE last_viewed < ?1 OR (hidden AND last_viewed < ?2)",
+        "DELETE FROM tunes WHERE (last_viewed < ?1 AND featured_at IS NULL) OR (hidden AND last_viewed < ?2)",
         [now - UNUSED_DAYS * DAY, now - HIDDEN_DAYS * DAY],
     )?;
     conn.execute(
         "UPDATE tunes SET sender = NULL WHERE sender IS NOT NULL AND created_at < ?1",
         [now - SENDER_DAYS * DAY],
     )?;
+    conn.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now])?;
     Ok(deleted)
 }

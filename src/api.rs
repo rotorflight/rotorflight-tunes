@@ -82,6 +82,9 @@ pub struct ShareRequest {
     challenge: String,
     nonce: String,
     tune: Value,
+    /// Whether the search may find it; otherwise only its link leads to it.
+    #[serde(default)]
+    listed: bool,
 }
 
 fn tune_url(app: &App, id: &str) -> String {
@@ -123,7 +126,7 @@ pub async fn share(
         Ok(Some(existing)) => {
             return answer(
                 StatusCode::OK,
-                json!({ "id": existing.id, "url": tune_url(&app, &existing.id), "existing": true }),
+                json!({ "id": existing.id, "url": tune_url(&app, &existing.id), "existing": true, "listed": existing.listed }),
             );
         }
         Ok(None) => {}
@@ -142,7 +145,18 @@ pub async fn share(
     let id = db::random_token(10);
     let delete_key = db::random_token(32);
     let key_hash = sha256_hex(delete_key.as_bytes());
-    if let Err(e) = db::insert(&conn, &id, &stored, &hash, &key_hash, &sender.0) {
+    let mut parts: Vec<&str> = tune.equipment.parts().iter().map(|(_, value)| *value).collect();
+    parts.push(&tune.board);
+    let new = db::NewTune {
+        id: &id,
+        tune: &stored,
+        hash: &hash,
+        delete_key_hash: &key_hash,
+        sender: &sender.0,
+        listed: request.listed,
+        search: [&tune.model, &tune.pilot, &parts.join(" ")],
+    };
+    if let Err(e) = db::insert(&conn, &new) {
         return server_error(e);
     }
     println!("shared {id}");

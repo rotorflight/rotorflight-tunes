@@ -57,6 +57,8 @@ pub fn icon(name: &str) -> String {
         "share" => {
             r#"<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>"#
         }
+        "search" => r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>"#,
+        "award" => r#"<circle cx="12" cy="8" r="6"/><path d="M15.5 12.9 17 22l-5-3-5 3 1.5-9.1"/>"#,
         "link" => {
             r#"<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>"#
         }
@@ -71,12 +73,21 @@ pub fn icon(name: &str) -> String {
         "calendar" => {
             r#"<rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>"#
         }
+        "terminal" => r#"<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>"#,
         "cw" => r#"<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>"#,
         "ccw" => r#"<path d="M3 12a9 9 0 1 0 2.64-6.36L3 8"/><path d="M3 3v5h5"/>"#,
         _ => "",
     };
     format!(
         r#"<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{paths}</svg>"#
+    )
+}
+
+pub fn search_form(action: &str, query: &str) -> String {
+    format!(
+        r#"<form class="search" action="{action}" role="search"><input type="search" name="q" value="{}" maxlength="100" placeholder="Helicopter, pilot or part" aria-label="Search tunes"><button class="button">{}<span>Search</span></button></form>"#,
+        escape(query),
+        icon("search")
     )
 }
 
@@ -94,6 +105,8 @@ pub struct Head {
     pub description: String,
     pub url: String,
     pub image: String,
+    /// Whether an admin is signed in, for the link in the header.
+    pub admin: bool,
 }
 
 impl Head {
@@ -144,7 +157,7 @@ pub fn page(head: &Head, body: &str) -> String {
 <body>
 <header class="navbar">
 <div class="navbar-inner">
-<a href="/" class="brand"><img class="logo" src="/assets/logo.svg" alt="Rotorflight"><span class="navbar-divider"></span><span>Tunes</span></a>
+<a href="/" class="brand"><img class="logo" src="/assets/logo.svg" alt="Rotorflight"><span class="navbar-divider"></span><span>Tunes</span></a>{admin}
 </div>
 </header>
 <main>
@@ -154,11 +167,17 @@ pub fn page(head: &Head, body: &str) -> String {
 <a href="https://www.rotorflight.org/">rotorflight.org</a>
 <a href="https://logs.rotorflight.org/">Blackbox Logs</a>
 <a href="https://github.com/rotorflight">GitHub</a>
+<a href="/admin">Team</a>
 </footer>
 </body>
 </html>
 "#,
         version = *ASSET_VERSION,
+        admin = if head.admin {
+            r#"<a class="navbar-link" href="/admin">Admin</a>"#
+        } else {
+            ""
+        },
     )
 }
 

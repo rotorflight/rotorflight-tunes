@@ -12,11 +12,12 @@ function flash(button, message) {
     setTimeout(() => (label.textContent = label.dataset.label), 2000);
 }
 
-for (const button of document.querySelectorAll('[data-copy]')) {
+for (const button of document.querySelectorAll('[data-copy], [data-copy-from]')) {
     button.hidden = !navigator.clipboard;
     button.addEventListener('click', async () => {
         try {
-            await navigator.clipboard.writeText(button.dataset.copy);
+            const { copy, copyFrom } = button.dataset;
+            await navigator.clipboard.writeText(copy ?? document.getElementById(copyFrom).textContent);
             flash(button, 'Copied');
         } catch {
             flash(button, "Couldn't copy");

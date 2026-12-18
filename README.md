@@ -10,8 +10,18 @@ profiles, adds their equipment and notes if they like, and gets a link such as
 sheet with the PID profiles, bandwidths, tail and governor settings, rates and
 setup, and can save it as an image.
 
-There are no accounts. The Configurator that shared a tune keeps its delete
+Below the sheet is the tune as commands for the Rotorflight CLI, to copy and
+paste ([`src/cli.rs`](src/cli.rs)). They set the PID and rate profiles to what
+the sheet shows. Other profile settings, servos, gearing and the receiver are
+not part of them.
+
+Pilots need no account. The Configurator that shared a tune keeps its delete
 key and can delete it again.
+
+The start page searches the tunes by model, pilot, equipment and board, and
+shows **pro pilot tunes**, which the Rotorflight team chooses (see
+[Admins](#admins)). The pilot decides when sharing whether the search may find
+the tune; otherwise only its link leads to it.
 
 ## Keeping spam out
 
@@ -20,11 +30,11 @@ Sharing without signing in is open to bots, so several layers work together.
 
 | Layer | What it does |
 |-------|--------------|
-| Nothing to gain | A tune is numbers in plausible ranges plus a few short texts. Links and e-mail addresses are refused, pictures don't exist, unknown fields are refused. There is no public list, and tunes are `noindex` for search engines. |
+| Nothing to gain | A tune is numbers in plausible ranges plus a few short texts. Links and e-mail addresses are refused, pictures don't exist, unknown fields are refused. Tunes are `noindex` for search engines. Our own search only shows what someone looks for: there is no list of new tunes to get onto, notes aren't searched, and only admins choose what the start page shows. |
 | Proof of work | Every share needs a solved challenge (SHA-256, 18 bits): about a second in the Configurator. It doubles with every share after the third in a day, and for everyone while the site is flooded. A challenge is signed, works once and expires after 10 minutes. |
 | Limits | 6 shares an hour and 20 a day per sender (IPv4 address or IPv6 /64), 120 an hour and 600 a day for the whole site, 50,000 tunes in total. |
 | Duplicates | The same tune again gets the existing link instead of a new page. |
-| Reports | Every tune has *Report this tune*. Three reports from different visitors hide it until an admin decides. An approved tune can't be hidden by reports again, and a hidden one can't be shared again. |
+| Reports | Every tune has *Report this tune*. One report takes it out of the search and three from different visitors hide it, until an admin decides. Reports can't affect an approved tune again, and a hidden one can't be shared again. |
 | Admins | `/admin` shows reported tunes first and can approve, hide and delete, also everything from one sender at once. |
 
 The site-wide limit also means that someone with enough addresses can keep
@@ -42,6 +52,20 @@ can't be filled up; tunes that are already shared stay available.
   controller. It does send what the pilot typed in, board, firmware version,
   and the servo, gear ratio and receiver settings.
 - A tune nobody has opened for a year is deleted, a hidden one after 90 days.
+  Pro pilot tunes stay.
+
+## Admins
+
+Admins sign in with GitHub, the same way as on
+[logs.rotorflight.org](https://logs.rotorflight.org). `--admin` (repeatable)
+names a GitHub account. Give its **numeric user ID**
+(`https://api.github.com/users/<login>` shows it as `id`, and so does trying to
+sign in): it never changes, while a login can be renamed and then registered
+by someone else.
+
+Choose a pro pilot tune on `/admin` or on the tune's own page, with *Add to pro
+tunes*. Anyone can type in any pilot's name, so make sure it really is theirs.
+A tune that was shared with its link only can't be chosen.
 
 ## API
 
@@ -52,7 +76,7 @@ be shown to the pilot.
 | Request | What |
 |---------|------|
 | `GET /api/v1/challenge` | `{challenge, difficulty, expires_in}` |
-| `POST /api/v1/tunes` | `{challenge, nonce, tune}`, where SHA-256 of `<challenge>:<nonce>` starts with `difficulty` zero bits. Answers 201 with `{id, url, delete_key}`, or 200 with `{id, url, existing}` for a duplicate |
+| `POST /api/v1/tunes` | `{challenge, nonce, tune, listed}`, where `listed` (default false) lets the search find it and SHA-256 of `<challenge>:<nonce>` starts with `difficulty` zero bits. Answers 201 with `{id, url, delete_key}`, or 200 with `{id, url, existing, listed}` for a duplicate, which stays as it is |
 | `GET /api/v1/tunes/<id>` | The tune as JSON |
 | `DELETE /api/v1/tunes/<id>` | With `Authorization: Bearer <delete_key>`; answers 204 |
 | `GET /health` | Status, commit and number of tunes, for monitoring |
@@ -65,10 +89,11 @@ older tunes still load.
 ## Running it locally
 
 ```
-TUNES_ADMIN_PASSWORD=dev cargo run
+cargo run -- --dev-user your-login --admin 1
 ```
 
-serves http://localhost:8767 with its database in `./data`. To share from a
+serves http://localhost:8767 with its database in `./data`. `--dev-user` makes
+signing in work without GitHub; it is refused for anything but localhost. To share from a
 local Configurator, start it with `VITE_TUNE_SERVER=http://localhost:8767`;
 the development build may also share the virtual flight controller's tune.
 
@@ -93,16 +118,24 @@ One-time setup:
    Wait for CI to publish the first build.
 2. Add a DNS `A` record for `tune.rotorflight.org` with the same address as
    `remote.rotorflight.org` (DNS only, not proxied).
-3. Copy the scripts to the server and run the installer:
+3. Create a [GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app),
+   ideally owned by the Rotorflight organization, with the homepage
+   `https://tune.rotorflight.org` and the callback URL
+   `https://tune.rotorflight.org/auth/callback`. The logs site's app can't be
+   used, as GitHub allows one callback domain per app.
+4. Copy the scripts to the server and run the installer:
    ```
    scp deploy/install.sh deploy/update.sh relay:
    ssh relay sudo bash install.sh
    ```
    For another domain or repository: `install.sh DOMAIN OWNER/REPO`.
+   It takes over the admins of the logs site if that is on the same server.
+5. Fill in the OAuth app (and the admins, `TUNES_ARGS="--admin 1234567 --admin ..."`)
+   in `/etc/rotorflight-tunes.conf`, then `sudo systemctl restart rotorflight-tunes`.
 
 | What | Where |
 |------|-------|
-| Admin password, options | `/etc/rotorflight-tunes.conf` (mode 600), then `sudo systemctl restart rotorflight-tunes` |
+| OAuth app, admins, options | `/etc/rotorflight-tunes.conf` (mode 600), then `sudo systemctl restart rotorflight-tunes` |
 | Database | `/var/lib/rotorflight-tunes/tunes.sqlite3` |
 | Caddy site | `/etc/caddy/sites.d/rotorflight-tunes.caddy` |
 | Deployed commit | `/opt/rotorflight-tunes/deployed-commit`, and `commit` in `/health` |

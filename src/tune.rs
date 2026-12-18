@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::cli::firmware_rates;
+
 pub const MAX_PROFILES: usize = 6;
 pub const MAX_MODEL: usize = 60;
 pub const MAX_PILOT: usize = 40;
@@ -272,6 +274,16 @@ impl Tune {
                     *value = (*value * 100.0).round() / 100.0;
                 }
                 range(axis.boost.unwrap_or(0), 255, "A setpoint boost")?;
+            }
+            for (collective, axis) in [
+                (false, &r.roll),
+                (false, &r.pitch),
+                (false, &r.yaw),
+                (true, &r.collective),
+            ] {
+                if firmware_rates(r.rates_type, collective, axis).iter().any(|v| *v > 255) {
+                    return Err("A rate is out of range.".into());
+                }
             }
         }
         if let Some(s) = &self.servos {

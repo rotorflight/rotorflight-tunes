@@ -4,8 +4,9 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-# Written by install.sh (mode 600): TUNES_DOMAIN, TUNES_ADMIN_PASSWORD and
-# TUNES_ARGS for further options.
+# Written by install.sh (mode 600): TUNES_DOMAIN, the GitHub OAuth app
+# (ROTORFLIGHT_GITHUB_CLIENT_ID, ..._SECRET) and TUNES_ARGS for the admins
+# and further options.
 EnvironmentFile=/etc/rotorflight-tunes.conf
 # The database; systemd creates the directory and keeps it across deploys.
 StateDirectory=rotorflight-tunes

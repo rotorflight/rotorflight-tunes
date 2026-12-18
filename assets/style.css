@@ -170,6 +170,12 @@ footer {
     height: 28px;
 }
 
+.navbar-link {
+    margin-left: auto;
+    color: var(--chrome-fg);
+    font-weight: 600;
+}
+
 .navbar-divider {
     width: 1px;
     height: 24px;
@@ -356,6 +362,73 @@ footer a {
     font-size: 16px;
 }
 
+.search {
+    display: flex;
+    gap: 8px;
+    max-width: 560px;
+}
+
+.hero .search {
+    margin-top: 22px;
+}
+
+.search input {
+    flex: 1;
+    min-width: 0;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    /* Smaller, and phones zoom in on it. */
+    font: 16px var(--font);
+}
+
+.tune-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+    gap: 12px;
+    list-style: none;
+}
+
+.tune-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    height: 100%;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    font-size: 13px;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.tune-card:hover {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.tune-card strong {
+    font-size: 16px;
+}
+
+.tune-pilot {
+    color: var(--accent-text);
+    font-weight: 600;
+}
+
+.tune-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 8px;
+}
+
 /* ---------------------------------------------------------------------------
    Around the sheet
    ------------------------------------------------------------------------- */
@@ -369,6 +442,33 @@ footer a {
 
 .actions p {
     flex: 1 1 240px;
+}
+
+.card-header .button {
+    margin-left: auto;
+}
+
+.card-header .button .icon {
+    color: inherit;
+}
+
+main > .cli {
+    max-width: none;
+}
+
+.cli .facts {
+    padding-left: 20px;
+}
+
+.cli pre {
+    max-height: 300px;
+    margin: 16px 0 0;
+    padding: 14px 16px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    font: 12px/1.5 ui-monospace, Consolas, Menlo, monospace;
 }
 
 .note,
@@ -804,6 +904,8 @@ footer a {
 @media print {
     .navbar,
     .actions,
+    .admin-bar,
+    .cli,
     .report,
     footer {
         display: none;
@@ -823,6 +925,30 @@ footer a {
 /* ---------------------------------------------------------------------------
    Admin
    ------------------------------------------------------------------------- */
+
+.admin-intro {
+    display: grid;
+    gap: 10px;
+}
+
+.sign-out {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+}
+
+.admin-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+}
 
 .admin-list {
     padding: 0;
@@ -857,6 +983,21 @@ footer a {
     background: var(--accent-soft);
     color: var(--accent-text);
     font-size: 12px;
+}
+
+.tag-pro {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.tag-pro .icon {
+    width: 12px;
+    height: 12px;
 }
 
 .tag-danger {

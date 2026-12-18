@@ -7,7 +7,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-use crate::{App, AppState, Config, db, router, spam};
+use crate::{App, AppState, Config, auth, db, router, spam};
 
 const BASE: &str = "https://tune.rotorflight.org";
 
@@ -18,7 +18,7 @@ fn test_app(name: &str) -> AppState {
         base_url: BASE.into(),
         data_dir: dir,
         trust_forwarded_for: true,
-        admin_password: Some("pass:word".into()),
+        admins: vec!["42".into()],
         difficulty: 4,
         ..Config::default()
     };
@@ -29,6 +29,7 @@ fn tune(model: &str) -> Value {
     let cyclic = json!({"p": 75, "i": 90, "d": 0, "f": 115, "b": 7, "o": 30, "gyro_hz": 50, "d_hz": 15, "b_hz": 15});
     let yaw = json!({"p": 70, "i": 200, "d": 12, "f": 15, "b": 10, "gyro_hz": 100, "d_hz": 20, "b_hz": 20});
     let rates = json!({"rc_rate": 330, "rate": 10, "expo": 20.000000001, "boost": 0});
+    let collective = json!({"rc_rate": 13.5, "rate": 24, "expo": 0, "boost": 0});
     json!({
         "version": 1, "model": model, "pilot": "Test Pilot", "notes": "First line\nSecond <b>line</b>",
         "equipment": {"servos": "JR S89 @ 8.4v"}, "firmware": "4.6.0", "board": "NEXUS_XR",
@@ -39,7 +40,7 @@ fn tune(model: &str) -> Value {
         }],
         "rate_profiles": [{
             "index": 1, "rates_type": 6, "cyclic_ring": 150,
-            "roll": rates, "pitch": rates, "yaw": rates, "collective": rates,
+            "roll": rates, "pitch": rates, "yaw": rates, "collective": collective,
         }],
         "servos": {"cyclic": {"center_us": 760, "rate_hz": 800}, "tail": {"center_us": 760, "rate_hz": 800}},
         "gearing": {"main": [13, 125], "tail": [22, 112]},
@@ -76,6 +77,10 @@ async fn get(app: &AppState, path: &str) -> Reply {
 }
 
 async fn share(app: &AppState, ip: &str, tune: Value) -> Reply {
+    share_as(app, ip, tune, true).await
+}
+
+async fn share_as(app: &AppState, ip: &str, tune: Value, listed: bool) -> Reply {
     let request = Request::get("/api/v1/challenge");
     let challenge = send(app, ip, request, String::new()).await.json();
     let text = challenge["challenge"].as_str().unwrap();
@@ -84,7 +89,7 @@ async fn share(app: &AppState, ip: &str, tune: Value) -> Reply {
         .map(|n| n.to_string())
         .find(|n| spam::work(text, n) >= difficulty)
         .unwrap();
-    let body = json!({"challenge": text, "nonce": nonce, "tune": tune}).to_string();
+    let body = json!({"challenge": text, "nonce": nonce, "tune": tune, "listed": listed}).to_string();
     let request = Request::post("/api/v1/tunes").header(header::CONTENT_TYPE, "application/json");
     send(app, ip, request, body).await
 }
@@ -97,9 +102,19 @@ async fn report(app: &AppState, ip: &str, id: &str, origin: &str) -> StatusCode 
 }
 
 async fn admin(app: &AppState, request: Builder, body: &str) -> Reply {
-    // admin:pass:word
+    as_user(app, 42, request, body).await
+}
+
+/// With a session of this GitHub user.
+async fn as_user(app: &AppState, id: i64, request: Builder, body: &str) -> Reply {
+    let token = db::random_token(43);
+    let user = auth::User {
+        id,
+        login: "someone".into(),
+    };
+    db::create_session(&app.db.lock().unwrap(), &spam::sha256_hex(token.as_bytes()), &user).unwrap();
     let request = request
-        .header(header::AUTHORIZATION, "Basic YWRtaW46cGFzczp3b3Jk")
+        .header(header::COOKIE, format!("other=1; tunes_session={token}"))
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
     send(app, "198.51.100.1", request, body.into()).await
 }
@@ -133,6 +148,26 @@ async fn share_view_delete() {
         assert!(page.body.contains(part), "{part}");
     }
     assert!(!page.body.contains("<b>line"));
+    let (_, cli) = page.body.split_once(r#"<pre id="cli" tabindex="0">"#).unwrap();
+    let (cli, _) = cli.split_once("</pre>").unwrap();
+    for line in [
+        &format!("# Rotorflight tune {BASE}/t/{id}"),
+        "profile 0",
+        "set roll_p_gain = 75",
+        "set yaw_gyro_cutoff = 100",
+        "set gov_headspeed = 1230",
+        "rateprofile 0",
+        "set rates_type = ROTORFLIGHT",
+        "set roll_rc_rate = 66",
+        "set setpoint_boost_gain = 0,0,0,0",
+        "batch end",
+    ] {
+        assert!(cli.lines().any(|l| l == line), "{line}");
+    }
+    // Nothing the pilot typed in, and nothing about the helicopter.
+    for text in ["Elite", "Pilot", "Second", "JR", "760", "gear", "yaw_o_gain"] {
+        assert!(!cli.contains(text), "{text}");
+    }
 
     let api = get(&app, &format!("/api/v1/tunes/{id}")).await.json();
     assert_eq!(api["tune"]["rate_profiles"][0]["roll"]["expo"], 20.0);
@@ -174,6 +209,7 @@ async fn refuses_what_is_not_a_tune() {
         ("/pid_profiles/0/roll/p", json!(-1), "understands"),
         ("/pid_profiles/0/roll/p", json!("<b>"), "understands"),
         ("/rate_profiles/0/roll/rate", json!(1e9), "rate is out of range"),
+        ("/rate_profiles/0/roll/rc_rate", json!(1300), "rate is out of range"),
         ("/gearing/main", json!([0, 125]), "gear ratio"),
         ("/version", json!(2), "newer"),
     ];
@@ -262,7 +298,7 @@ async fn admin_deletes_a_senders_tunes() {
     }
     share(&app, "192.0.2.2", tune("Fine")).await;
     let page = admin(&app, Request::get("/admin"), "").await.body;
-    assert!(page.contains("Delete all 3 from this sender"));
+    assert!(page.contains("Delete all from this sender"));
     let sender = app.guard.sender("192.0.2.1".parse().unwrap());
     let request = Request::post("/admin/delete-sender").header(header::ORIGIN, BASE);
     admin(&app, request, &format!("sender={sender}")).await;
@@ -271,24 +307,115 @@ async fn admin_deletes_a_senders_tunes() {
 }
 
 #[tokio::test]
-async fn admin_needs_the_password() {
-    let app = test_app("password");
+async fn only_admins_get_in() {
+    let app = test_app("auth");
     let reply = get(&app, "/admin").await;
-    assert_eq!(reply.status, 401);
-    assert!(reply.headers.contains_key(header::WWW_AUTHENTICATE));
-    // admin:wrong
-    let wrong = || Request::get("/admin").header(header::AUTHORIZATION, "Basic YWRtaW46d3Jvbmc=");
-    for _ in 0..spam::LIMITS.admin_failures_per_hour {
-        assert_eq!(send(&app, "192.0.2.1", wrong(), String::new()).await.status, 401);
-    }
-    assert_eq!(send(&app, "192.0.2.1", wrong(), String::new()).await.status, 429);
+    assert_eq!(reply.status, 303);
+    assert_eq!(reply.headers[header::LOCATION], "/auth/login?next=/admin");
+    assert_eq!(get(&app, "/auth/login").await.status, 503, "no GitHub app");
     assert_eq!(admin(&app, Request::get("/admin"), "").await.status, 200);
+    // Someone who isn't an admin (any more), even with a session.
+    assert_eq!(as_user(&app, 43, Request::get("/admin"), "").await.status, 303);
+    let act = Request::post("/admin/hide").header(header::ORIGIN, BASE);
+    assert_eq!(as_user(&app, 43, act, "id=x").await.status, 403);
+    // An expired session.
+    let expired = Request::get("/admin").header(header::COOKIE, "tunes_session=old");
+    let user = auth::User {
+        id: 42,
+        login: "someone".into(),
+    };
+    {
+        let conn = app.db.lock().unwrap();
+        db::create_session(&conn, &spam::sha256_hex(b"old"), &user).unwrap();
+        conn.execute("UPDATE sessions SET expires_at = ?1", [db::now()])
+            .unwrap();
+    }
+    assert_eq!(send(&app, "192.0.2.1", expired, String::new()).await.status, 303);
+}
+
+#[tokio::test]
+async fn sign_in_goes_through_github() {
+    let mut config = test_app("oauth").config.clone();
+    config.data_dir.set_extension("github");
+    config.github_app = Some(("client".into(), "secret".into()));
+    let app = Arc::new(App::new(config).unwrap());
+    let reply = get(&app, "/auth/login?next=//evil.example").await;
+    let location = reply.headers[header::LOCATION].to_str().unwrap();
+    assert!(location.starts_with("https://github.com/login/oauth/authorize?client_id=client&"));
+    assert!(location.contains("redirect_uri=https%3A%2F%2Ftune.rotorflight.org%2Fauth%2Fcallback"));
+    let cookie = reply.headers[header::SET_COOKIE].to_str().unwrap();
+    assert!(cookie.contains("|/admin;") && cookie.contains("HttpOnly") && cookie.contains("Secure"));
+    // A callback that this browser didn't ask for.
+    let callback = Request::get("/auth/callback?code=x&state=theirs").header(header::COOKIE, "tunes_oauth=mine|/admin");
+    assert_eq!(send(&app, "192.0.2.1", callback, String::new()).await.status, 400);
+}
+
+#[tokio::test]
+async fn search_finds_listed_tunes() {
+    let app = test_app("search");
+    let mut goosky = tune("Goosky Legend RS7");
+    goosky["pilot"] = json!("Jérôme");
+    goosky["equipment"] = json!({"motor": "Xnova 4530"});
+    let id = share(&app, "192.0.2.1", goosky).await.json()["id"].clone();
+    let id = id.as_str().unwrap();
+    share(&app, "192.0.2.1", tune("OXY 5")).await;
+    let secret = share_as(&app, "192.0.2.1", tune("Secret Legend"), false).await.json();
+    let secret = secret["id"].as_str().unwrap();
+
+    let search = async |q: &str| get(&app, &format!("/?q={q}")).await.body;
+    for q in ["goosky", "LEG+rs", "jerome", "rs7+xnova", "%22leg%22*+-"] {
+        let page = search(q).await;
+        assert!(
+            page.contains("Goosky Legend RS7") && page.contains("1 tune found"),
+            "{q}"
+        );
+    }
+    for q in ["goosky+oxy", "secret", "AND", "%22+OR+*", "egend", "NEAR(a)"] {
+        assert!(!search(q).await.contains("tune-card\""), "{q}");
+    }
+    // Nothing is listed without a search, nor found by its notes.
+    assert!(!get(&app, "/").await.body.contains("Goosky"));
+    assert!(search("second").await.contains("0 tunes found"));
+    // The admins find all.
+    let all = admin(&app, Request::get("/admin?q=legend"), "").await.body;
+    assert!(all.contains("Goosky") && all.contains("Secret") && all.contains("Link only") && !all.contains("OXY"));
+
+    // A tune shared with its link only isn't shown elsewhere.
+    let feature = || Request::post("/admin/feature").header(header::ORIGIN, BASE);
+    admin(&app, feature(), &format!("id={secret}")).await;
+    assert!(!get(&app, "/").await.body.contains("Secret"));
+
+    // One report takes a tune out of the search, until an admin has decided.
+    report(&app, "192.0.2.9", id, BASE).await;
+    assert!(search("goosky").await.contains("0 tunes found"));
+    assert_eq!(get(&app, &format!("/t/{id}")).await.status, 200);
+    // Choosing it as a pro pilot tune is such a decision.
+    let reply = admin(
+        &app,
+        feature().header(header::REFERER, format!("{BASE}/t/{id}")),
+        &format!("id={id}"),
+    )
+    .await;
+    assert_eq!(reply.headers[header::LOCATION], format!("/t/{id}"));
+    assert!(search("goosky").await.contains("Pro pilot"));
+    assert!(get(&app, "/").await.body.contains("Goosky"));
+    assert!(!get(&app, &format!("/t/{id}")).await.body.contains("/admin/hide"));
+    let hide = Request::post("/admin/hide").header(header::ORIGIN, BASE);
+    admin(&app, hide, &format!("id={id}")).await;
+    assert!(!get(&app, "/").await.body.contains("Goosky"));
+
+    // Deleted tunes leave the index.
+    let delete = Request::post("/admin/delete").header(header::ORIGIN, BASE);
+    admin(&app, delete, &format!("id={id}")).await;
+    let conn = app.db.lock().unwrap();
+    let left: i64 = conn.query_row("SELECT COUNT(*) FROM search", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 2);
 }
 
 #[tokio::test]
 async fn cleanup_deletes_unused_tunes_and_forgets_senders() {
     let app = test_app("cleanup");
-    for model in ["Unused", "Hidden", "Old", "New"] {
+    for model in ["Unused", "Pro", "Hidden", "Old", "New"] {
         share(&app, "192.0.2.1", tune(model)).await;
     }
     {
@@ -298,18 +425,20 @@ async fn cleanup_deletes_unused_tunes_and_forgets_senders() {
             assert_eq!(conn.execute(&sql, [db::now() - days * 86400]).unwrap(), 1);
         };
         age(366, "last_viewed = ?1", "Unused");
+        age(366, "last_viewed = ?1, featured_at = 1", "Pro");
         age(91, "last_viewed = ?1, hidden = 1", "Hidden");
         age(91, "last_viewed = ?1, created_at = ?1", "Old");
     }
     app.cleanup();
     let conn = app.db.lock().unwrap();
-    let left: Vec<(bool, bool)> = db::list(&conn, 10)
+    let mut left: Vec<(bool, bool)> = db::list(&conn, 10)
         .unwrap()
         .iter()
-        .map(|t| (t.tune.contains("\"New\""), t.sender.is_some()))
+        .map(|t| (t.featured, t.sender.is_some()))
         .collect();
-    // The new one, and the old one without its sender.
-    assert_eq!(left, [(true, true), (false, false)]);
+    left.sort();
+    // The old one without its sender, the new one and the pro tune.
+    assert_eq!(left, [(false, false), (false, true), (true, true)]);
 }
 
 #[tokio::test]
