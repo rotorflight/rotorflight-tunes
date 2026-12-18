@@ -1,0 +1,124 @@
+name: CI
+
+# Every push is checked and built. A commit on master that passes is published
+# as the release build-<commit> and marked as the latest one, which the server
+# installs (deploy/update.sh looks every minute). So master deploys itself,
+# and a commit that fails here is never deployed.
+
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    name: Build (Linux ${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # x86_64 and Graviton (arm64) EC2 instances. musl makes a static
+          # binary that runs regardless of the server's glibc.
+          - arch: amd64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - arch: arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+
+    env:
+      # SQLite (rusqlite's bundled C code) for the musl target.
+      CC_x86_64_unknown_linux_musl: musl-gcc
+      CC_aarch64_unknown_linux_musl: musl-gcc
+
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@v6
+
+    - name: Install Rust and musl
+      run: |
+        sudo apt-get update && sudo apt-get install -y musl-tools
+        rustup toolchain install stable --profile minimal --component clippy,rustfmt --target ${{ matrix.target }}
+        rustup default stable
+
+    - name: Cache cargo
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          target
+        key: ${{ runner.os }}-${{ matrix.arch }}-musl-${{ hashFiles('Cargo.lock') }}
+        restore-keys: |
+          ${{ runner.os }}-${{ matrix.arch }}-musl-
+
+    - name: Format
+      run: cargo fmt --check
+
+    - name: Test
+      run: cargo test --locked
+
+    - name: Clippy
+      run: cargo clippy --locked --all-targets -- -D warnings
+
+    - name: Build
+      # /health reports the commit.
+      run: TUNES_COMMIT=${GITHUB_SHA::12} cargo build --locked --release --target ${{ matrix.target }}
+
+    - name: Package
+      # What the server installs: the binary and the deploy files.
+      run: |
+        mkdir -p dist/rotorflight-tunes
+        cp target/${{ matrix.target }}/release/rotorflight-tunes dist/rotorflight-tunes/
+        cp -r deploy dist/rotorflight-tunes/
+        dist/rotorflight-tunes/rotorflight-tunes --help > /dev/null
+        tar -czf rotorflight-tunes-linux-${{ matrix.arch }}.tar.gz -C dist rotorflight-tunes
+
+    - name: Upload package
+      uses: actions/upload-artifact@v7
+      with:
+        name: rotorflight-tunes-linux-${{ matrix.arch }}
+        path: rotorflight-tunes-linux-${{ matrix.arch }}.tar.gz
+
+  release:
+    name: Publish for deployment
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-24.04
+    # One at a time, so an older commit can't become the latest after a newer one.
+    concurrency: release
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+    - name: Download packages
+      uses: actions/download-artifact@v7
+      with:
+        path: dist
+        merge-multiple: true
+
+    - name: Create release
+      run: |
+        newest=$(gh api "repos/$GH_REPO/commits/master" --jq .sha)
+        if [[ $newest != "$GITHUB_SHA" ]]; then
+          echo "master has moved on to $newest, which will be published instead."
+          exit 0
+        fi
+        tag=build-${GITHUB_SHA::12}
+        # update.sh reads this first, to see whether there is something new.
+        echo "${GITHUB_SHA::12}" > dist/commit.txt
+        gh release view "$tag" > /dev/null 2>&1 && gh release delete "$tag" --yes --cleanup-tag
+        gh release create "$tag" dist/*.tar.gz dist/commit.txt --target "$GITHUB_SHA" --latest \
+          --title "Build ${GITHUB_SHA::12}" --notes "Deployed automatically."
+
+    - name: Delete old releases
+      # Keep the newest ten builds (for going back by hand, see README).
+      run: |
+        gh release list --limit 100 --json tagName,createdAt \
+          --jq '[.[] | select(.tagName | startswith("build-"))] | sort_by(.createdAt) | reverse | .[10:] | .[].tagName' |
+        while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done

@@ -1,0 +1,26 @@
+[Unit]
+Description=Shared tunes for Rotorflight
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Written by install.sh (mode 600): TUNES_DOMAIN, TUNES_ADMIN_PASSWORD and
+# TUNES_ARGS for further options.
+EnvironmentFile=/etc/rotorflight-tunes.conf
+# The database; systemd creates the directory and keeps it across deploys.
+StateDirectory=rotorflight-tunes
+ExecStart=/usr/local/bin/rotorflight-tunes --listen 127.0.0.1:8767 --trust-forwarded-for --base-url https://${TUNES_DOMAIN} --data-dir /var/lib/rotorflight-tunes $TUNES_ARGS
+Restart=always
+RestartSec=2
+# The relay and the logs site share this small instance.
+MemoryMax=200M
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

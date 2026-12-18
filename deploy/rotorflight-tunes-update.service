@@ -1,0 +1,9 @@
+[Unit]
+Description=Deploy the latest rotorflight-tunes build
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Installed (and kept up to date) by update.sh itself; see deploy/update.sh.
+ExecStart=/opt/rotorflight-tunes/update.sh

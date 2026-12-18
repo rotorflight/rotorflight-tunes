@@ -1,0 +1,13 @@
+# Installed by update.sh (from every build) as
+# /etc/caddy/sites.d/rotorflight-tunes.caddy, which the main
+# /etc/caddy/Caddyfile imports, with the domain from /etc/rotorflight-tunes.conf.
+# Caddy fetches and renews the TLS certificate by itself, and replaces any
+# X-Forwarded-For a client sends with the client's real address, which the
+# limits per sender need.
+{$TUNES_DOMAIN} {
+    request_body {
+        max_size 64KB
+    }
+    encode gzip
+    reverse_proxy 127.0.0.1:8767
+}
