@@ -1,4 +1,4 @@
-//! Shared tunes for Rotorflight (tune.rotorflight.org).
+//! Shared tunes for Rotorflight (tunes.rotorflight.org).
 //!
 //! Pilots share the tune of their helicopter from the Rotorflight
 //! Configurator and get a link to a tune sheet that anyone can open. There

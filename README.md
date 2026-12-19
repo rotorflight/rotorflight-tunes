@@ -2,11 +2,11 @@
 
 The website behind **Share tune** in the
 [Rotorflight Configurator](https://github.com/rotorflight/rotorflight-configurator):
-**https://tune.rotorflight.org**.
+**https://tunes.rotorflight.org**.
 
 A pilot presses *Share tune* on the Configurator's Profiles tab, picks the
 profiles, adds their equipment and notes if they like, and gets a link such as
-`https://tune.rotorflight.org/t/Ab3dE5gH7j`. Anyone with the link sees a tune
+`https://tunes.rotorflight.org/t/Ab3dE5gH7j`. Anyone with the link sees a tune
 sheet with the PID profiles, bandwidths, tail and governor settings, rates and
 setup, and can save it as an image.
 
@@ -116,12 +116,12 @@ One-time setup:
 1. Create the repository `rotorflight/rotorflight-tunes` and push `master`.
    It has to be **public**, as the server downloads the builds without a token.
    Wait for CI to publish the first build.
-2. Add a DNS `A` record for `tune.rotorflight.org` with the same address as
+2. Add a DNS `A` record for `tunes.rotorflight.org` with the same address as
    `remote.rotorflight.org` (DNS only, not proxied).
 3. Create a [GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app),
    ideally owned by the Rotorflight organization, with the homepage
-   `https://tune.rotorflight.org` and the callback URL
-   `https://tune.rotorflight.org/auth/callback`. The logs site's app can't be
+   `https://tunes.rotorflight.org` and the callback URL
+   `https://tunes.rotorflight.org/auth/callback`. The logs site's app can't be
    used, as GitHub allows one callback domain per app.
 4. Copy the scripts to the server and run the installer:
    ```

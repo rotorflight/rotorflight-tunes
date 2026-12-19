@@ -4,7 +4,7 @@
 #
 #   sudo bash install.sh [DOMAIN] [GITHUB_REPO]
 #
-# The defaults are tune.rotorflight.org and rotorflight/rotorflight-tunes.
+# The defaults are tunes.rotorflight.org and rotorflight/rotorflight-tunes.
 # update.sh must be next to this script (copy both from deploy/).
 #
 # Installs the configuration (fill in the GitHub OAuth app), and update.sh with
@@ -12,7 +12,7 @@
 # here. Running it again keeps the OAuth app and options.
 set -euo pipefail
 
-DOMAIN=${1:-tune.rotorflight.org}
+DOMAIN=${1:-tunes.rotorflight.org}
 REPO=${2:-rotorflight/rotorflight-tunes}
 BASE=/opt/rotorflight-tunes
 CONF=/etc/rotorflight-tunes.conf

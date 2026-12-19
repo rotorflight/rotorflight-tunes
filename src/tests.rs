@@ -9,7 +9,7 @@ use tower::ServiceExt;
 
 use crate::{App, AppState, Config, auth, db, router, spam};
 
-const BASE: &str = "https://tune.rotorflight.org";
+const BASE: &str = "https://tunes.rotorflight.org";
 
 fn test_app(name: &str) -> AppState {
     let dir = std::env::temp_dir().join(format!("rotorflight-tunes-test-{name}-{}", std::process::id()));
@@ -342,7 +342,7 @@ async fn sign_in_goes_through_github() {
     let reply = get(&app, "/auth/login?next=//evil.example").await;
     let location = reply.headers[header::LOCATION].to_str().unwrap();
     assert!(location.starts_with("https://github.com/login/oauth/authorize?client_id=client&"));
-    assert!(location.contains("redirect_uri=https%3A%2F%2Ftune.rotorflight.org%2Fauth%2Fcallback"));
+    assert!(location.contains("redirect_uri=https%3A%2F%2Ftunes.rotorflight.org%2Fauth%2Fcallback"));
     let cookie = reply.headers[header::SET_COOKIE].to_str().unwrap();
     assert!(cookie.contains("|/admin;") && cookie.contains("HttpOnly") && cookie.contains("Secure"));
     // A callback that this browser didn't ask for.
