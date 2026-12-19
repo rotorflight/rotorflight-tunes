@@ -295,6 +295,17 @@ async fn reports_hide_until_an_admin_decides() {
     assert_eq!(get(&app, &path).await.status, 200);
 }
 
+async fn bulk(app: &AppState, form: &str) -> Reply {
+    let request = Request::post("/admin/bulk").header(header::ORIGIN, BASE);
+    admin(app, request, form).await
+}
+
+fn set_age(app: &AppState, column: &str, model: &str, days: i64) {
+    let sql = format!("UPDATE tunes SET {column} = ?1 WHERE json_extract(tune, '$.model') = ?2");
+    let conn = app.db.lock().unwrap();
+    assert_eq!(conn.execute(&sql, (db::now() - days * 86400, model)).unwrap(), 1);
+}
+
 #[tokio::test]
 async fn admin_deletes_a_senders_tunes() {
     let app = test_app("admin");
@@ -302,13 +313,143 @@ async fn admin_deletes_a_senders_tunes() {
         share(&app, "192.0.2.1", tune(&format!("Spam {n}"))).await;
     }
     share(&app, "192.0.2.2", tune("Fine")).await;
-    let page = admin(&app, Request::get("/admin"), "").await.body;
-    assert!(page.contains("Delete all from this sender"));
     let sender = app.guard.sender("192.0.2.1".parse().unwrap());
-    let request = Request::post("/admin/delete-sender").header(header::ORIGIN, BASE);
-    admin(&app, request, &format!("sender={sender}")).await;
+    let page = admin(&app, Request::get("/admin"), "").await.body;
+    let link = format!("/admin?sender={sender}");
+    assert!(page.contains("3 from this sender") && page.contains(&link));
+    let page = admin(&app, Request::get(&link), "").await.body;
+    assert!(page.contains("Delete all 3 found") && !page.contains("Fine"));
+
+    // Asks first, and again when the number has changed.
+    let form = format!("do=delete-found&sender={sender}");
+    assert!(bulk(&app, &form).await.body.contains("Delete 3 tunes?"));
+    share(&app, "192.0.2.1", tune("Spam 3")).await;
+    let again = bulk(&app, &format!("{form}&confirmed=3")).await;
+    assert!(again.body.contains("Delete 4 tunes?"));
+    assert_eq!(bulk(&app, &format!("{form}&confirmed=4")).await.status, 303);
     let page = admin(&app, Request::get("/admin"), "").await.body;
     assert!(page.contains("Fine") && !page.contains("Spam"));
+}
+
+#[tokio::test]
+async fn admin_filters_and_sorts() {
+    let app = test_app("sort");
+    for (model, age, unopened) in [("Middle", 100, 1), ("Newest", 0, 0), ("Oldest", 200, 95)] {
+        share(&app, "192.0.2.1", tune(model)).await;
+        set_age(&app, "created_at", model, age);
+        set_age(&app, "last_viewed", model, unopened);
+    }
+    let list = async |query: &str| {
+        let page = admin(&app, Request::get(format!("/admin?{query}")), "").await.body;
+        let mut found: Vec<(usize, &str)> = ["Newest", "Middle", "Oldest"]
+            .iter()
+            .filter_map(|m| Some((page.find(&format!("<strong>{m}</strong>"))?, *m)))
+            .collect();
+        found.sort();
+        found.iter().map(|f| f.1).collect::<Vec<_>>().join(" ")
+    };
+    for (query, expected) in [
+        ("", "Newest Middle Oldest"),
+        ("sort=newest", "Newest Middle Oldest"),
+        ("sort=oldest", "Oldest Middle Newest"),
+        ("sort=unopened", "Oldest Middle Newest"),
+        ("age=90&sort=oldest", "Oldest Middle"),
+        ("unopened=90", "Oldest"),
+        ("age=90&q=middle", "Middle"),
+        ("q=%21%21", ""),
+        ("show=pro", ""),
+        ("show=nonsense&age=1;x&page=99", "Newest Middle Oldest"),
+    ] {
+        assert_eq!(list(query).await, expected, "{query}");
+    }
+    let page = admin(&app, Request::get("/admin?sort=oldest"), "").await.body;
+    assert!(page.contains("200 days ago") && !page.contains("Delete all"));
+
+    // Deleting what was found takes only that.
+    let form = "do=delete-found&unopened=90&sort=oldest&confirmed=1";
+    let reply = bulk(&app, form).await;
+    assert_eq!(reply.headers[header::LOCATION], "/admin?unopened=90&sort=oldest");
+    assert_eq!(list("").await, "Newest Middle");
+}
+
+#[tokio::test]
+async fn admin_list_has_pages() {
+    let app = test_app("paging");
+    {
+        let conn = app.db.lock().unwrap();
+        for n in 0..51 {
+            let (id, text) = (format!("id{n}"), tune(&format!("Tune {n}")).to_string());
+            let new = db::NewTune {
+                id: &id,
+                tune: &text,
+                hash: &id,
+                delete_key_hash: "",
+                sender: "s",
+                listed: true,
+                search: ["", "", ""],
+            };
+            db::insert(&conn, &new).unwrap();
+        }
+    }
+    let first = admin(&app, Request::get("/admin?sort=oldest"), "").await.body;
+    assert!(first.contains("Page 1 of 2") && first.contains("/admin?sort=oldest&amp;page=2"));
+    assert!(first.contains(">Tune 49<") && !first.contains(">Tune 50<"));
+    let second = admin(&app, Request::get("/admin?sort=oldest&page=2"), "").await.body;
+    assert!(second.contains(">Tune 50<") && !second.contains(">Tune 49<"));
+}
+
+#[tokio::test]
+async fn admin_handles_several_at_once() {
+    let app = test_app("bulk");
+    let mut ids = Vec::new();
+    for model in ["One", "Two", "Pro", "Kept"] {
+        let shared = share(&app, "192.0.2.1", tune(model)).await.json();
+        ids.push(shared["id"].as_str().unwrap().to_string());
+    }
+    let feature = Request::post("/admin/feature").header(header::ORIGIN, BASE);
+    admin(&app, feature, &format!("id={}", ids[2])).await;
+    let selected = format!("id={}&id={}&id={}", ids[0], ids[1], ids[2]);
+
+    // Not for others, nor from other sites, nor without saying which ones.
+    let request = || Request::post("/admin/bulk").header(header::ORIGIN, BASE);
+    let delete = format!("do=delete&confirmed=1&{selected}");
+    assert_eq!(as_user(&app, 43, request(), &delete).await.status, 403);
+    let foreign = Request::post("/admin/bulk").header(header::ORIGIN, "https://evil.example");
+    assert_eq!(admin(&app, foreign, &delete).await.status, 403);
+    assert_eq!(bulk(&app, "do=delete&confirmed=1").await.status, 400);
+    assert_eq!(bulk(&app, "do=delete-found&confirmed=3").await.status, 400);
+    assert_eq!(bulk(&app, "do=delete-found&q=%21&confirmed=0").await.status, 400);
+
+    let hide = format!("do=hide&id={}&show=link&q=a%26b", ids[0]);
+    let reply = bulk(&app, &hide).await;
+    assert_eq!(reply.headers[header::LOCATION], "/admin?q=a%26b&show=link");
+    assert_eq!(get(&app, &format!("/t/{}", ids[0])).await.status, 404);
+
+    // Deleting asks first, and leaves pro tunes alone.
+    let ask = bulk(&app, &format!("do=delete&{selected}")).await.body;
+    assert!(ask.contains("Delete 2 tunes?") && ask.contains("1 pro tune left out"));
+    assert_eq!(db::totals(&app.db.lock().unwrap()).unwrap().tunes, 4);
+    assert_eq!(bulk(&app, &delete).await.status, 303);
+    for (id, status) in ids.iter().zip([404, 404, 200, 200]) {
+        assert_eq!(get(&app, &format!("/t/{id}")).await.status, status);
+    }
+    assert_eq!(db::totals(&app.db.lock().unwrap()).unwrap().tunes, 2);
+}
+
+#[tokio::test]
+async fn admins_do_not_count_as_visitors() {
+    let app = test_app("visits");
+    let shared = share(&app, "192.0.2.1", tune("A")).await.json();
+    let path = format!("/t/{}", shared["id"].as_str().unwrap());
+    set_age(&app, "last_viewed", "A", 100);
+    let unopened = async || {
+        let page = admin(&app, Request::get("/admin?unopened=90"), "").await.body;
+        page.contains("<strong>A</strong>")
+    };
+    admin(&app, Request::get(&path), "").await;
+    assert!(unopened().await);
+    get(&app, &path).await;
+    assert!(!unopened().await);
 }
 
 #[tokio::test]
@@ -436,7 +577,7 @@ async fn cleanup_deletes_unused_tunes_and_forgets_senders() {
     }
     app.cleanup();
     let conn = app.db.lock().unwrap();
-    let mut left: Vec<(bool, bool)> = db::list(&conn, 10)
+    let mut left: Vec<(bool, bool)> = db::list(&conn, &db::Filter::default(), db::Order::Newest, 10, 0)
         .unwrap()
         .iter()
         .map(|t| (t.featured, t.sender.is_some()))

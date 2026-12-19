@@ -178,6 +178,7 @@ pub fn router(app: AppState) -> Router {
             get(api::get_tune).delete(api::delete_tune).options(api::preflight),
         )
         .route("/admin", get(admin::page))
+        .route("/admin/bulk", post(admin::bulk))
         .route("/admin/{action}", post(admin::act))
         .route("/auth/login", get(auth::login))
         .route("/auth/callback", get(auth::callback))

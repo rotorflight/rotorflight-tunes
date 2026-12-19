@@ -3,7 +3,8 @@
 
 use std::path::Path;
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 
 use crate::auth::User;
 
@@ -109,6 +110,7 @@ pub struct Shared {
     pub hidden: bool,
     pub reviewed: bool,
     pub created_at: i64,
+    pub last_viewed: i64,
     pub reports: i64,
     pub reasons: String,
     pub listed: bool,
@@ -118,7 +120,7 @@ pub struct Shared {
 const SELECT: &str = "SELECT id, tune, delete_key_hash, sender, hidden, reviewed, created_at,
     (SELECT COUNT(*) FROM reports WHERE tune_id = id) AS reports,
     (SELECT COALESCE(GROUP_CONCAT(DISTINCT reason), '') FROM reports WHERE tune_id = id) AS reasons,
-    listed, featured_at IS NOT NULL
+    listed, featured_at IS NOT NULL, last_viewed
     FROM tunes";
 
 fn shared(row: &Row) -> rusqlite::Result<Shared> {
@@ -134,6 +136,7 @@ fn shared(row: &Row) -> rusqlite::Result<Shared> {
         reasons: row.get(8)?,
         listed: row.get(9)?,
         featured: row.get(10)?,
+        last_viewed: row.get(11)?,
     })
 }
 
@@ -184,16 +187,16 @@ pub fn search_query(text: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" "))
 }
 
-/// Tunes that match, the best first. Visitors only find listed tunes that
-/// nobody has reported, unless an admin found them fine.
-pub fn search(conn: &Connection, query: &str, everything: bool, limit: i64) -> rusqlite::Result<Vec<Shared>> {
+/// Tunes that match, the best first. Only listed ones that nobody has
+/// reported, unless an admin found them fine.
+pub fn search(conn: &Connection, query: &str, limit: i64) -> rusqlite::Result<Vec<Shared>> {
     // The model counts most, then the pilot.
     conn.prepare(&format!(
         "{SELECT} JOIN search ON search.rowid = number WHERE search MATCH ?1
-         AND (?2 OR (listed AND NOT hidden AND (reviewed OR NOT EXISTS (SELECT 1 FROM reports WHERE tune_id = id))))
-         ORDER BY featured_at IS NULL, bm25(search, 10, 5, 1), created_at DESC LIMIT ?3"
+         AND listed AND NOT hidden AND (reviewed OR NOT EXISTS (SELECT 1 FROM reports WHERE tune_id = id))
+         ORDER BY featured_at IS NULL, bm25(search, 10, 5, 1), created_at DESC LIMIT ?2"
     ))?
-    .query_map(params![query, everything, limit], shared)?
+    .query_map(params![query, limit], shared)?
     .collect()
 }
 
@@ -242,11 +245,6 @@ pub fn delete(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(conn.execute("DELETE FROM tunes WHERE id = ?1", [id])? > 0)
 }
 
-/// Deletes everything a sender shared (within SENDER_DAYS).
-pub fn delete_from_sender(conn: &Connection, sender: &str) -> rusqlite::Result<usize> {
-    conn.execute("DELETE FROM tunes WHERE sender = ?1", [sender])
-}
-
 /// An admin's decision about a tune.
 pub fn set_hidden(conn: &Connection, id: &str, hidden: bool) -> rusqlite::Result<usize> {
     conn.execute(
@@ -271,13 +269,118 @@ pub fn report(conn: &Connection, id: &str, reporter: &str, reason: &str, hide_at
     Ok(hidden > 0)
 }
 
-/// For the admin page: undecided reported tunes first, then the newest.
-pub fn list(conn: &Connection, limit: i64) -> rusqlite::Result<Vec<Shared>> {
-    conn.prepare(&format!(
-        "{SELECT} ORDER BY (reports > 0 AND reviewed = 0) DESC, created_at DESC LIMIT ?1"
-    ))?
-    .query_map([limit], shared)?
-    .collect()
+/// Which tunes the admin page shows. Everything that is set has to apply.
+#[derive(Default)]
+pub struct Filter<'a> {
+    /// From search_query().
+    pub query: Option<String>,
+    pub state: State,
+    pub sender: Option<&'a str>,
+    /// Shared at least this many days ago.
+    pub age: Option<i64>,
+    /// Not opened for this many days.
+    pub unopened: Option<i64>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum State {
+    #[default]
+    Any,
+    /// Reported, and no admin has decided yet.
+    Reported,
+    Hidden,
+    Pro,
+    LinkOnly,
+}
+
+#[derive(Clone, Copy, Default)]
+pub enum Order {
+    /// Undecided reports first, then the newest.
+    #[default]
+    Reports,
+    Newest,
+    Oldest,
+    Unopened,
+}
+
+impl Filter<'_> {
+    /// As a WHERE clause with its values.
+    fn clause(&self) -> (String, Vec<Value>) {
+        let mut clause = String::from(match self.state {
+            State::Any => "1",
+            State::Reported => "reviewed = 0 AND EXISTS (SELECT 1 FROM reports WHERE tune_id = id)",
+            State::Hidden => "hidden",
+            State::Pro => "featured_at IS NOT NULL",
+            State::LinkOnly => "NOT listed",
+        });
+        let mut values: Vec<Value> = Vec::new();
+        let mut add = |sql: &str, value: Value| {
+            clause += " AND ";
+            clause += sql;
+            values.push(value);
+        };
+        if let Some(query) = &self.query {
+            add(
+                "number IN (SELECT rowid FROM search WHERE search MATCH ?)",
+                query.clone().into(),
+            );
+        }
+        if let Some(sender) = self.sender {
+            add("sender = ?", sender.to_string().into());
+        }
+        if let Some(days) = self.age {
+            add("created_at <= ?", (now() - days * DAY).into());
+        }
+        if let Some(days) = self.unopened {
+            add("last_viewed <= ?", (now() - days * DAY).into());
+        }
+        (clause, values)
+    }
+}
+
+/// A page of the tunes for the admins.
+pub fn list(
+    conn: &Connection,
+    filter: &Filter,
+    order: Order,
+    limit: i64,
+    offset: i64,
+) -> rusqlite::Result<Vec<Shared>> {
+    let (clause, mut values) = filter.clause();
+    let order = match order {
+        Order::Reports => "(reports > 0 AND reviewed = 0) DESC, created_at DESC, number DESC",
+        Order::Newest => "created_at DESC, number DESC",
+        Order::Oldest => "created_at, number",
+        Order::Unopened => "last_viewed, number",
+    };
+    values.extend([limit.into(), offset.into()]);
+    conn.prepare(&format!("{SELECT} WHERE {clause} ORDER BY {order} LIMIT ? OFFSET ?"))?
+        .query_map(params_from_iter(values), shared)?
+        .collect()
+}
+
+/// How many tunes the filter finds, and how many of them are no pro tunes.
+pub fn count(conn: &Connection, filter: &Filter) -> rusqlite::Result<(i64, i64)> {
+    let (clause, values) = filter.clause();
+    conn.query_row(
+        &format!("SELECT COUNT(*), COALESCE(SUM(featured_at IS NULL), 0) FROM tunes WHERE {clause}"),
+        params_from_iter(values),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+}
+
+/// Deletes what the filter finds, except for pro tunes.
+pub fn delete_found(conn: &Connection, filter: &Filter) -> rusqlite::Result<usize> {
+    let (clause, values) = filter.clause();
+    conn.execute(
+        &format!("DELETE FROM tunes WHERE featured_at IS NULL AND {clause}"),
+        params_from_iter(values),
+    )
+}
+
+/// How many tunes there are from a sender (within SENDER_DAYS).
+pub fn from_sender(conn: &Connection, sender: &str) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT COUNT(*) FROM tunes WHERE sender = ?1", [sender], |r| r.get(0))
 }
 
 pub struct Totals {

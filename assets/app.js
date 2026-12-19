@@ -25,6 +25,21 @@ for (const button of document.querySelectorAll('[data-copy], [data-copy-from]'))
     });
 }
 
+for (const label of document.querySelectorAll('[data-select-all]')) {
+    const all = label.querySelector('input');
+    const boxes = [...document.querySelectorAll('.admin-list input[type="checkbox"]')];
+    const update = () => {
+        const checked = boxes.filter((box) => box.checked).length;
+        all.checked = checked === boxes.length;
+        all.indeterminate = checked > 0 && checked < boxes.length;
+    };
+    label.hidden = false;
+    all.addEventListener('change', () => boxes.forEach((box) => (box.checked = all.checked)));
+    boxes.forEach((box) => box.addEventListener('change', update));
+    // The browser may have kept the selection when going back.
+    update();
+}
+
 async function dataUrl(url) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: ${response.status}`);

@@ -36,7 +36,7 @@ Sharing without signing in is open to bots, so several layers work together.
 | Limits | 6 shares an hour and 20 a day per sender (IPv4 address or IPv6 /64), 120 an hour and 600 a day for the whole site, 50,000 tunes in total. |
 | Duplicates | The same tune again gets the existing link instead of a new page. |
 | Reports | Every tune has *Report this tune*. One report takes it out of the search and three from different visitors hide it, until an admin decides. Reports can't affect an approved tune again, and a hidden one can't be shared again. |
-| Admins | `/admin` shows reported tunes first and can approve, hide and delete, also everything from one sender at once. |
+| Admins | `/admin` shows reported tunes first and can approve, hide and delete, one or many at once, such as everything from one sender. |
 
 The site-wide limit also means that someone with enough addresses can keep
 others from sharing for a while. That is the price for a small server that
@@ -51,7 +51,8 @@ can't be filled up; tunes that are already shared stay available.
 - A report stores a hash that is different for every tune.
 - The Configurator sends no serial number or other ID of the flight
   controller. It does send what the pilot typed in, the flight controller's
-  manufacturer and board name, the firmware release and commit, and the servo, gear ratio and receiver settings.
+  manufacturer and board name, the firmware release and commit, and the servo,
+  gear ratio and receiver settings.
 - A tune nobody has opened for a year is deleted, a hidden one after 90 days.
   Pro pilot tunes stay.
 
@@ -63,6 +64,13 @@ names a GitHub account. Give its **numeric user ID**
 (`https://api.github.com/users/<login>` shows it as `id`, and so does trying to
 sign in): it never changes, while a login can be renamed and then registered
 by someone else.
+
+`/admin` lists every tune, 50 to a page. The list can be searched, filtered
+(reported, hidden, pro, link only, age, not opened for some time) and sorted by
+age or by how long nobody has opened them. To clean up, filter it, then delete
+the selected tunes or all that were found. This asks first and can't be undone.
+Pro tunes are left out. *N from this sender* shows everything one sender shared
+in the last 7 days. Admins looking at a tune don't count as opening it.
 
 Choose a pro pilot tune on `/admin` or on the tune's own page, with *Add to pro
 tunes*. Anyone can type in any pilot's name, so make sure it really is theirs.

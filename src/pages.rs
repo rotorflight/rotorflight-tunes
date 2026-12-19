@@ -73,7 +73,7 @@ pub async fn home(State(app): State<AppState>, headers: HeaderMap, Query(search)
     let tunes = {
         let conn = app.db.lock().unwrap();
         match &query {
-            Some(query) => db::search(&conn, query, false, MAX_RESULTS),
+            Some(query) => db::search(&conn, query, MAX_RESULTS),
             None => db::featured(&conn, MAX_FEATURED),
         }
     };
@@ -144,8 +144,10 @@ pub async fn view(State(app): State<AppState>, Path(id): Path<String>, headers: 
     let found = {
         let conn = app.db.lock().unwrap();
         let found = db::get(&conn, &id);
-        // A hidden tune's time keeps running.
-        if matches!(&found, Ok(Some(shared)) if !shared.hidden)
+        // A hidden tune's time keeps running, and admins who look through the
+        // tunes don't make them last longer.
+        if !is_admin
+            && matches!(&found, Ok(Some(shared)) if !shared.hidden)
             && let Err(e) = db::touch(&conn, &id)
         {
             eprintln!("database error: {e}");
