@@ -104,7 +104,11 @@ fn rate_profile(lines: &mut Vec<String>, r: &RateProfile) {
 pub fn commands(tune: &Tune, url: &str) -> String {
     let mut lines = vec![format!("# Rotorflight tune {url}")];
     if !tune.firmware.is_empty() {
-        lines.push(format!("# from firmware {}", tune.firmware));
+        lines.push(format!("# from firmware {}", tune.firmware_build()));
+    }
+    let flight_controller = tune.flight_controller();
+    if !flight_controller.is_empty() {
+        lines.push(format!("# on {flight_controller}"));
     }
     // A batch tells at its end if there was an error in it.
     lines.push("batch start".into());

@@ -236,7 +236,7 @@ fn cli_section(tune: &Tune, url: &str) -> String {
     } else {
         format!(
             "<li>They come from firmware {}. Other versions may not know every setting.</li>",
-            escape(&tune.firmware)
+            escape(&tune.firmware_build())
         )
     };
     format!(
@@ -547,11 +547,12 @@ fn setup_section(tune: &Tune) -> String {
 fn sheet(tune: &Tune, shared: &Shared) -> String {
     let chip = |icon_name: &str, text: String| format!("<li>{}{text}</li>", icon(icon_name));
     let mut chips = String::new();
-    if !tune.board.is_empty() {
-        chips += &chip("chip", escape(&tune.board.replace('_', " ")));
+    let flight_controller = tune.flight_controller();
+    if !flight_controller.is_empty() {
+        chips += &chip("chip", escape(&flight_controller.replace('_', " ")));
     }
     if !tune.firmware.is_empty() {
-        chips += &chip("file", format!("Firmware {}", escape(&tune.firmware)));
+        chips += &chip("file", format!("Firmware {}", escape(&tune.firmware_build())));
     }
     chips += &chip("calendar", time(shared.created_at));
     let pilot = if tune.pilot.is_empty() {

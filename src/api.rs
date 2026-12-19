@@ -146,7 +146,7 @@ pub async fn share(
     let delete_key = db::random_token(32);
     let key_hash = sha256_hex(delete_key.as_bytes());
     let mut parts: Vec<&str> = tune.equipment.parts().iter().map(|(_, value)| *value).collect();
-    parts.push(&tune.board);
+    parts.extend([tune.manufacturer.as_str(), &tune.board]);
     let new = db::NewTune {
         id: &id,
         tune: &stored,

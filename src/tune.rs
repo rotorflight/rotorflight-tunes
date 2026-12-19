@@ -26,9 +26,15 @@ pub struct Tune {
     pub notes: String,
     #[serde(default)]
     pub equipment: Equipment,
-    /// Firmware version, e.g. "4.6.0".
+    /// Firmware release, e.g. "4.6.0" or "4.6.0-RC1".
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub firmware: String,
+    /// The commit the firmware was built from, e.g. "7cd3d21".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub commit: String,
+    /// Who makes the flight controller, e.g. "RadioMaster".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub manufacturer: String,
     /// Board name, e.g. "NEXUS_XR".
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub board: String,
@@ -201,6 +207,19 @@ pub fn rates_labels(rates_type: u8) -> (&'static str, [&'static str; 3]) {
 }
 
 impl Tune {
+    /// "RadioMaster NEXUS_XR", or empty if unknown.
+    pub fn flight_controller(&self) -> String {
+        format!("{} {}", self.manufacturer, self.board).trim().to_string()
+    }
+
+    /// "4.6.0-RC1 (commit 7cd3d21)", or empty if unknown.
+    pub fn firmware_build(&self) -> String {
+        if self.firmware.is_empty() || self.commit.is_empty() {
+            return self.firmware.clone();
+        }
+        format!("{} (commit {})", self.firmware, self.commit)
+    }
+
     /// Parses, cleans and checks a tune. The error is shown to the pilot.
     pub fn parse(json: &serde_json::Value) -> Result<Tune, String> {
         let mut tune =
@@ -225,6 +244,12 @@ impl Tune {
         text(&mut self.equipment.esc, "The ESC field", MAX_PART)?;
         notes(&mut self.notes)?;
         identifier(&self.firmware, "firmware version")?;
+        if !self.commit.is_empty()
+            && !((7..=40).contains(&self.commit.len()) && self.commit.bytes().all(|c| c.is_ascii_hexdigit()))
+        {
+            return Err("The firmware commit is not valid.".into());
+        }
+        identifier(&self.manufacturer, "manufacturer")?;
         identifier(&self.board, "board name")?;
 
         let indexes = |list: Vec<u8>, what: &str| {

@@ -32,7 +32,8 @@ fn tune(model: &str) -> Value {
     let collective = json!({"rc_rate": 13.5, "rate": 24, "expo": 0, "boost": 0});
     json!({
         "version": 1, "model": model, "pilot": "Test Pilot", "notes": "First line\nSecond <b>line</b>",
-        "equipment": {"servos": "JR S89 @ 8.4v"}, "firmware": "4.6.0", "board": "NEXUS_XR",
+        "equipment": {"servos": "JR S89 @ 8.4v"}, "firmware": "4.6.0-RC1",
+        "commit": "7cd3d21", "manufacturer": "RadioMaster", "board": "NEXUS_XR",
         "pid_profiles": [{
             "index": 1, "roll": cyclic, "pitch": cyclic, "yaw": yaw,
             "tail": {"stop_cw": 115, "stop_ccw": 95, "cyclic_ff": 0, "collective_ff": 30},
@@ -139,11 +140,13 @@ async fn share_view_delete() {
         "<strong>1230</strong> rpm",
         "13:125 · 9.62:1",
         "760 µs · 800 Hz",
-        "NEXUS XR",
+        "RadioMaster NEXUS XR",
+        "Firmware 4.6.0-RC1 (commit 7cd3d21)",
+        "# on RadioMaster NEXUS_XR",
         "Rotorflight</span>",
         "Cyclic ring 150",
         "1:4",
-        "1230 rpm · NEXUS_XR · Rotorflight 4.6.0",
+        "1230 rpm · NEXUS_XR · Rotorflight 4.6.0-RC1",
     ] {
         assert!(page.body.contains(part), "{part}");
     }
@@ -203,6 +206,8 @@ async fn refuses_what_is_not_a_tune() {
         ("/notes", json!("Buy at https://spam.example"), "can't contain links"),
         ("/equipment/servos", json!("spam.com"), "can't contain links"),
         ("/board", json!("<script>"), "board name"),
+        ("/commit", json!("norevis"), "commit"),
+        ("/manufacturer", json!("<b>"), "manufacturer"),
         ("/pid_profiles", json!([]), "PID profiles"),
         ("/pid_profiles/0/index", json!(7), "PID profiles"),
         ("/pid_profiles/0/roll/p", json!(1001), "PID gain"),

@@ -8,7 +8,8 @@ A pilot presses *Share tune* on the Configurator's Profiles tab, picks the
 profiles, adds their equipment and notes if they like, and gets a link such as
 `https://tunes.rotorflight.org/t/Ab3dE5gH7j`. Anyone with the link sees a tune
 sheet with the PID profiles, bandwidths, tail and governor settings, rates and
-setup, and can save it as an image.
+setup, the flight controller, and the firmware release with its commit, and can
+save it as an image.
 
 Below the sheet is the tune as commands for the Rotorflight CLI, to copy and
 paste ([`src/cli.rs`](src/cli.rs)). They set the PID and rate profiles to what
@@ -49,8 +50,8 @@ can't be filled up; tunes that are already shared stay available.
   deleted at once.
 - A report stores a hash that is different for every tune.
 - The Configurator sends no serial number or other ID of the flight
-  controller. It does send what the pilot typed in, board, firmware version,
-  and the servo, gear ratio and receiver settings.
+  controller. It does send what the pilot typed in, the flight controller's
+  manufacturer and board name, the firmware release and commit, and the servo, gear ratio and receiver settings.
 - A tune nobody has opened for a year is deleted, a hidden one after 90 days.
   Pro pilot tunes stay.
 
