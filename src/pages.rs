@@ -28,24 +28,25 @@ const MAX_RESULTS: i64 = 60;
 const MAX_FEATURED: i64 = 60;
 
 /// A tune in a list.
-fn card(shared: &Shared) -> String {
+fn row(shared: &Shared) -> String {
     let Ok(tune) = serde_json::from_str::<Tune>(&shared.tune) else {
         eprintln!("unreadable tune {}", shared.id);
         return String::new();
     };
     let pro = if shared.featured {
-        format!(r#"<span class="tag tag-pro">{} Pro pilot</span>"#, icon("award"))
+        format!(r#"<span class="badge">{}Pro pilot</span>"#, icon("award"))
     } else {
         String::new()
     };
     let pilot = if tune.pilot.is_empty() {
         String::new()
     } else {
-        format!(r#"<span class="tune-pilot">{}</span>"#, escape(&tune.pilot))
+        format!("{} · ", escape(&tune.pilot))
     };
     format!(
-        r#"<li><a class="tune-card" href="/t/{id}"><strong>{model}</strong>{pilot}<span class="muted">{facts}</span>
-<span class="tune-foot muted">{date}{pro}</span></a></li>"#,
+        r#"<li><a class="tune-row" href="/t/{id}"><span class="tune-row-icon">{icon}</span>
+<span class="tune-row-text"><span class="tune-title">{model}</span><span class="tune-meta">{pilot}{facts} · {date}</span></span>{pro}</a></li>"#,
+        icon = icon("file"),
         id = escape(&shared.id),
         model = escape(&tune.model),
         facts = escape(&describe(&tune)),
@@ -53,12 +54,12 @@ fn card(shared: &Shared) -> String {
     )
 }
 
-fn cards(heading: &str, icon_name: &str, tunes: &[Shared], empty: &str) -> String {
-    let list: String = tunes.iter().map(card).collect();
-    let content = if list.is_empty() {
-        format!(r#"<p class="card-body muted">{empty}</p>"#)
+fn list(heading: &str, icon_name: &str, tunes: &[Shared], empty: &str) -> String {
+    let rows: String = tunes.iter().map(row).collect();
+    let content = if rows.is_empty() {
+        format!(r#"<p class="card-body empty muted">{empty}</p>"#)
     } else {
-        format!(r#"<ul class="card-body tune-cards">{list}</ul>"#)
+        format!(r#"<ul class="tune-list">{rows}</ul>"#)
     };
     format!(
         r#"<section class="card"><h2 class="card-header">{} {heading}</h2>{content}</section>"#,
@@ -93,13 +94,14 @@ pub async fn home(State(app): State<AppState>, headers: HeaderMap, Query(search)
         description: "Rotorflight tunes of pro pilots and the community, and a link for your own.".into(),
         url: base.clone(),
         image: format!("{base}/assets/favicon.png"),
-        admin: auth::current_admin(&app, &headers).is_some(),
+        admin: auth::current_admin(&app, &headers).map(|user| user.login),
     };
     let hero = format!(
-        r#"<section class="hero"><p class="eyebrow">Rotorflight Tunes</p>
+        r#"<section class="hero"><div class="hero-body"><span class="eyebrow">Rotorflight Tunes</span>
 <h1>Find a tune for your helicopter</h1>
 <p class="lead">PID profiles, rates, governor and setup on one sheet, shared straight from the flight controller.</p>
-{}</section>"#,
+{}
+<p class="hero-note">A tune fits one helicopter. Check every value before you fly someone else's.</p></div></section>"#,
         html::search_form("/", &search.q)
     );
     if query.is_some() {
@@ -110,28 +112,28 @@ pub async fn home(State(app): State<AppState>, headers: HeaderMap, Query(search)
         };
         let empty =
             r#"Try fewer or shorter words, such as only the model. Or look at the <a href="/">pro pilot tunes</a>."#;
-        let body = hero + &cards(&heading, "search", &tunes, empty);
+        let body = hero + &list(&heading, "search", &tunes, empty);
         return ([("x-robots-tag", "noindex")], Html(html::page(&head, &body))).into_response();
     }
-    let pro = cards(
+    let pro = list(
         "Pro pilot tunes, chosen by the Rotorflight team",
         "award",
         &tunes,
         "The Rotorflight team hasn't chosen any yet.",
     );
     let body = format!(
-        r#"{hero}{pro}<section class="card"><h2 class="card-header">{share} Share yours</h2><ol class="card-body steps">
-<li>Connect your helicopter in the Rotorflight Configurator.</li>
-<li>Open the <strong>Profiles</strong> tab and press <strong>Share tune</strong>.</li>
-<li>Choose the profiles, add your setup, and send the link to whoever should see it.</li></ol></section>
-<section class="card"><h2 class="card-header">{link} Good to know</h2><ul class="card-body facts">
-<li>A tune fits one helicopter. Check every value before you fly someone else's.</li>
-<li>You decide whether the search can find your tune or only people with the link. Search engines are told not to list any.</li>
-<li>You don't need an account. The Configurator you shared from can delete the tune again.</li>
-<li>A tune that nobody opens for a year is deleted.</li>
-<li>Your IP address is not stored. For {sender_days} days the server keeps a coded mark of who sent a tune, to clean up after spammers.</li></ul></section>"#,
+        r#"{hero}{pro}<section class="features">
+<div class="feature"><div class="feature-icon">{share}</div><h2>Share yours</h2>
+<p>Connect your helicopter in the Rotorflight Configurator, open the <strong>Profiles</strong> tab and press <strong>Share tune</strong>. You don't need an account.</p></div>
+<div class="feature"><div class="feature-icon">{terminal}</div><h2>Copy the settings</h2>
+<p>Every sheet also has its settings as commands for the Configurator's CLI, to copy and paste.</p></div>
+<div class="feature"><div class="feature-icon">{shield}</div><h2>You decide</h2>
+<p>Let the search find your tune, or only people with the link. The Configurator you shared from can delete it again.</p></div>
+</section>
+<p class="muted small privacy">A tune that nobody opens for a year is deleted. Search engines are told not to list any. Your IP address is not stored; for {sender_days} days the server keeps a coded mark of who sent a tune, to clean up after spammers.</p>"#,
         share = icon("share"),
-        link = icon("link"),
+        terminal = icon("terminal"),
+        shield = icon("shield"),
         sender_days = db::SENDER_DAYS,
     );
     Html(html::page(&head, &body)).into_response()
@@ -140,7 +142,8 @@ pub async fn home(State(app): State<AppState>, headers: HeaderMap, Query(search)
 const GONE: &str = "This tune doesn't exist (any more). Whoever shared it may have deleted it.";
 
 pub async fn view(State(app): State<AppState>, Path(id): Path<String>, headers: HeaderMap) -> Response {
-    let is_admin = auth::current_admin(&app, &headers).is_some();
+    let admin = auth::current_admin(&app, &headers);
+    let is_admin = admin.is_some();
     let found = {
         let conn = app.db.lock().unwrap();
         let found = db::get(&conn, &id);
@@ -178,7 +181,7 @@ pub async fn view(State(app): State<AppState>, Path(id): Path<String>, headers: 
         description: describe(&tune),
         url: format!("{base}/t/{}", shared.id),
         image: format!("{base}/assets/favicon.png"),
-        admin: is_admin,
+        admin: admin.map(|user| user.login),
     };
     let admin_bar = if is_admin {
         format!(

@@ -517,7 +517,7 @@ async fn search_finds_listed_tunes() {
         );
     }
     for q in ["goosky+oxy", "secret", "AND", "%22+OR+*", "egend", "NEAR(a)"] {
-        assert!(!search(q).await.contains("tune-card\""), "{q}");
+        assert!(!search(q).await.contains("tune-row\""), "{q}");
     }
     // Nothing is listed without a search, nor found by its notes.
     assert!(!get(&app, "/").await.body.contains("Goosky"));
@@ -601,6 +601,7 @@ async fn pages_and_health() {
         "opensans-regular.woff2",
         "opensans-semibold.woff2",
         "opensans-bold.woff2",
+        "jetbrainsmono-regular.woff2",
     ] {
         assert_eq!(get(&app, &format!("/assets/{asset}")).await.status, 200, "{asset}");
     }

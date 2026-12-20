@@ -1,8 +1,8 @@
-/* Rotorflight Tunes, styled after the Rotorflight Configurator: its design
-   tokens (src/css/app.css and main.css in rotorflight-configurator), graphite
-   app chrome and Open Sans. The pages follow the system's light or dark
-   theme; the tune sheet is always dark, like the chrome, so a saved image
-   looks the same everywhere. */
+/* Rotorflight Tunes, in the design of logs.rotorflight.org (its stylesheet is
+   in WingFlight/blackbox-logs): the Rotorflight Configurator's design tokens,
+   its graphite app chrome, Open Sans and JetBrains Mono. The pages follow the
+   system's light or dark theme; the tune sheet is always dark, like the
+   chrome, so a saved image looks the same everywhere. */
 
 @font-face {
     font-family: 'Open Sans';
@@ -25,65 +25,148 @@
     font-display: swap;
 }
 
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('/assets/jetbrainsmono-regular.woff2') format('woff2');
+    font-weight: 400;
+    font-display: swap;
+}
+
+/* ---------------------------------------------------------------------------
+   Tokens (light)
+   ------------------------------------------------------------------------- */
+
 :root {
-    --bg: hsl(208, 9%, 95%);
-    --surface: #fff;
-    --header-bg: hsl(208, 9%, 98%);
-    --border: hsl(208, 9%, 88%);
-    --text: hsl(208, 9%, 8%);
-    --text-muted: hsl(208, 9%, 36%);
-    --accent: hsl(203, 100%, 39%);
-    --accent-hover: hsl(203, 100%, 32%);
-    --accent-text: hsl(203, 100%, 32%);
+    --nh: 208;
+    --ns: 9%;
+    --ah: 203;
+    --as: 100%;
+
+    --neutral-50: hsl(var(--nh), var(--ns), 100%);
+    --neutral-100: hsl(var(--nh), var(--ns), 98%);
+    --neutral-200: hsl(var(--nh), var(--ns), 95%);
+    --neutral-300: hsl(var(--nh), var(--ns), 90%);
+    --neutral-400: hsl(var(--nh), var(--ns), 76%);
+    --neutral-500: hsl(var(--nh), var(--ns), 55%);
+    --neutral-600: hsl(var(--nh), var(--ns), 36%);
+    --neutral-700: hsl(var(--nh), var(--ns), 22%);
+    --neutral-900: hsl(var(--nh), var(--ns), 8%);
+
+    --accent: hsl(var(--ah), var(--as), 39%);
+    --accent-hover: hsl(var(--ah), var(--as), 32%);
+    --accent-text: hsl(var(--ah), var(--as), 32%);
     --accent-fg: #fff;
-    --accent-soft: hsl(203 100% 39% / 0.1);
-    --focus-ring: hsl(203 100% 39% / 0.35);
-    --btn-bg: hsl(208, 9%, 88%);
-    --btn-bg-hover: hsl(208, 9%, 78%);
+    --accent-soft: hsl(var(--ah) var(--as) 39% / 0.1);
+    --focus-ring: hsl(var(--ah) var(--as) 39% / 0.28);
+
+    --bg: var(--neutral-200);
+    --surface: var(--neutral-50);
+    --surface-sunken: var(--neutral-100);
+    --header-bg: var(--neutral-100);
+    --header-fg: var(--neutral-700);
+    --border: var(--neutral-300);
+    --border-control: var(--neutral-400);
+    --text: var(--neutral-900);
+    --text-muted: var(--neutral-600);
+
+    --btn-bg: var(--neutral-300);
+    --btn-bg-hover: var(--neutral-400);
+    --btn-fg: hsl(var(--nh), var(--ns), 13%);
+
     --danger: hsl(4, 76%, 44%);
     --danger-soft: hsl(4, 100%, 95%);
 
+    /* App chrome: dark in both themes, like the configurator's header. */
     --chrome-bg: hsl(208, 11%, 14%);
+    --chrome-bg-raised: hsl(208, 11%, 19%);
     --chrome-border: hsl(208, 10%, 24%);
     --chrome-fg: hsl(208, 14%, 88%);
+    --chrome-fg-muted: hsl(208, 8%, 62%);
+    --chrome-hover: rgba(255, 255, 255, 0.07);
+    --chrome-accent: hsl(203, 100%, 39%);
+    --chrome-accent-hover: hsl(203, 100%, 33%);
 
+    --radius-xs: 4px;
     --radius-sm: 6px;
+    --radius-md: 10px;
     --radius-lg: 14px;
     --radius-pill: 999px;
-    --shadow: 0 1px 2px rgba(15, 18, 24, 0.06), 0 2px 6px -2px rgba(15, 18, 24, 0.08);
-    --font: 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+    --shadow-sm: 0 1px 2px rgba(15, 18, 24, 0.06), 0 2px 6px -2px rgba(15, 18, 24, 0.08);
+    --shadow-lg: 0 4px 8px -2px rgba(15, 18, 24, 0.08), 0 18px 40px -12px rgba(15, 18, 24, 0.2);
+
+    --ease: 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+    --font-ui: 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --content: 880px;
     color-scheme: light;
 }
 
+/* ---------------------------------------------------------------------------
+   Tokens (dark), the configurator's dark theme
+   ------------------------------------------------------------------------- */
+
 @media (prefers-color-scheme: dark) {
     :root {
-        --bg: hsl(208, 9%, 7%);
-        --surface: hsl(208, 9%, 11%);
-        --header-bg: hsl(208, 9%, 16%);
-        --border: hsl(208, 9%, 22%);
-        --text: hsl(208, 9%, 96%);
-        --text-muted: hsl(208, 9%, 70%);
-        --accent: hsl(203, 82%, 58%);
-        --accent-hover: hsl(203, 82%, 66%);
-        --accent-text: hsl(203, 82%, 66%);
+        --neutral-50: hsl(var(--nh), var(--ns), 96%);
+        --neutral-100: hsl(var(--nh), var(--ns), 90%);
+        --neutral-200: hsl(var(--nh), var(--ns), 82%);
+        --neutral-300: hsl(var(--nh), var(--ns), 70%);
+        --neutral-400: hsl(var(--nh), var(--ns), 58%);
+        --neutral-500: hsl(var(--nh), var(--ns), 45%);
+        --neutral-600: hsl(var(--nh), var(--ns), 32%);
+        --neutral-700: hsl(var(--nh), var(--ns), 22%);
+        --neutral-800: hsl(var(--nh), var(--ns), 16%);
+        --neutral-900: hsl(var(--nh), var(--ns), 11%);
+        --neutral-950: hsl(var(--nh), var(--ns), 7%);
+
+        --as: 82%;
+        --accent: hsl(var(--ah), var(--as), 58%);
+        --accent-hover: hsl(var(--ah), var(--as), 66%);
+        --accent-text: hsl(var(--ah), var(--as), 66%);
         --accent-fg: hsl(208, 20%, 8%);
-        --accent-soft: hsl(203 82% 58% / 0.16);
-        --focus-ring: hsl(203 82% 58% / 0.45);
-        --btn-bg: hsl(208, 9%, 22%);
-        --btn-bg-hover: hsl(208, 9%, 32%);
+        --accent-soft: hsl(var(--ah) var(--as) 58% / 0.16);
+        --focus-ring: hsl(var(--ah) var(--as) 58% / 0.35);
+
+        --bg: var(--neutral-950);
+        --surface: var(--neutral-900);
+        --surface-sunken: var(--neutral-950);
+        --header-bg: var(--neutral-800);
+        --header-fg: var(--neutral-100);
+        --border: var(--neutral-700);
+        --border-control: var(--neutral-600);
+        --text: var(--neutral-50);
+        --text-muted: var(--neutral-300);
+
+        --btn-bg: var(--neutral-700);
+        --btn-bg-hover: var(--neutral-600);
+        --btn-fg: var(--neutral-50);
+
         --danger: hsl(4, 85%, 68%);
         --danger-soft: hsl(4, 45%, 18%);
+
         --chrome-bg: hsl(208, 11%, 9%);
+        --chrome-bg-raised: hsl(208, 11%, 14%);
         --chrome-border: hsl(208, 10%, 19%);
-        --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 6px -2px rgba(0, 0, 0, 0.5);
+
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 6px -2px rgba(0, 0, 0, 0.5);
+        --shadow-lg: 0 4px 8px -2px rgba(0, 0, 0, 0.5), 0 18px 40px -12px rgba(0, 0, 0, 0.7);
         color-scheme: dark;
     }
 }
+
+/* ---------------------------------------------------------------------------
+   Base
+   ------------------------------------------------------------------------- */
 
 *,
 *::before,
 *::after {
     box-sizing: border-box;
+}
+
+html {
+    -webkit-text-size-adjust: 100%;
 }
 
 body {
@@ -93,14 +176,32 @@ body {
     flex-direction: column;
     background: var(--bg);
     color: var(--text);
-    font: 14px/1.55 var(--font);
-    -webkit-text-size-adjust: 100%;
+    font-family: var(--font-ui);
+    font-size: 14px;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
 }
 
 h1,
 h2,
-h3,
+h3 {
+    margin: 0;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+}
+
+h1 {
+    font-size: 24px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+h2 {
+    font-size: 15px;
+    font-weight: 600;
+}
+
 p,
 ul,
 ol,
@@ -111,16 +212,40 @@ dd {
 
 a {
     color: var(--accent-text);
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+
+code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: var(--surface-sunken);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xs);
+    padding: 1px 5px;
+}
+
+.mono {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
 }
 
 .muted {
     color: var(--text-muted);
 }
 
+.small {
+    font-size: 12px;
+}
+
 .icon {
     width: 16px;
     height: 16px;
     flex: none;
+    vertical-align: -3px;
 }
 
 :focus-visible {
@@ -133,47 +258,51 @@ a {
 }
 
 /* ---------------------------------------------------------------------------
-   App chrome
+   App chrome: header bar and footer
    ------------------------------------------------------------------------- */
 
 .navbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
     background: var(--chrome-bg);
-    border-bottom: 2px solid hsl(203, 100%, 39%);
+    border-bottom: 2px solid var(--chrome-accent);
+    color: var(--chrome-fg);
 }
 
 .navbar-inner,
 main,
 footer {
     width: 100%;
-    max-width: 1200px;
+    max-width: var(--content);
     margin: 0 auto;
-    padding-inline: 16px;
 }
 
 .navbar-inner {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 16px;
     height: 56px;
+    padding: 0 16px;
 }
 
 .brand {
     display: flex;
     align-items: center;
     gap: 14px;
+    min-width: 0;
     color: var(--chrome-fg);
-    font-weight: 600;
+}
+
+.brand:hover {
     text-decoration: none;
 }
 
 .logo {
     display: block;
     height: 28px;
-}
-
-.navbar-link {
-    margin-left: auto;
-    color: var(--chrome-fg);
-    font-weight: 600;
+    width: auto;
 }
 
 .navbar-divider {
@@ -182,19 +311,94 @@ footer {
     background: var(--chrome-border);
 }
 
+.navbar-title {
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.account {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.account form {
+    margin: 0;
+}
+
+.nav-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 12px;
+    border: 1px solid var(--chrome-border);
+    border-radius: var(--radius-sm);
+    background: var(--chrome-bg-raised);
+    color: var(--chrome-fg);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background var(--ease), border-color var(--ease);
+}
+
+.nav-btn:hover {
+    background: hsl(208, 11%, 24%);
+    color: #fff;
+    text-decoration: none;
+}
+
+.nav-btn-primary {
+    background: var(--chrome-accent);
+    border-color: var(--chrome-accent);
+    color: #fff;
+}
+
+.nav-btn-primary:hover {
+    background: var(--chrome-accent-hover);
+    border-color: var(--chrome-accent-hover);
+}
+
+.nav-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--chrome-fg-muted);
+    cursor: pointer;
+    transition: background var(--ease), color var(--ease);
+}
+
+.nav-icon:hover {
+    background: var(--chrome-hover);
+    color: #fff;
+}
+
+.user-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: var(--radius-pill);
+    background: var(--chrome-bg-raised);
+    border: 1px solid var(--chrome-border);
+    font-size: 13px;
+    font-weight: 600;
+}
+
 main {
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding-block: 20px 40px;
-}
-
-main > .card,
-main > .hero {
-    width: 100%;
-    max-width: 880px;
-    margin-inline: auto;
+    gap: 20px;
+    padding: 28px 16px 40px;
 }
 
 footer {
@@ -202,23 +406,29 @@ footer {
     justify-content: center;
     flex-wrap: wrap;
     gap: 6px 24px;
-    padding-block: 20px 32px;
+    padding: 20px 16px 32px;
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
     font-size: 12px;
 }
 
 footer a {
-    color: var(--text-muted);
+    color: inherit;
+}
+
+footer a:hover {
+    color: var(--text);
 }
 
 /* ---------------------------------------------------------------------------
-   Cards, buttons, messages
+   Cards (the configurator's gui_box)
    ------------------------------------------------------------------------- */
 
 .card {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-sm);
     overflow: hidden;
 }
 
@@ -228,6 +438,7 @@ footer a {
     gap: 8px;
     padding: 12px 20px;
     background: var(--header-bg);
+    color: var(--header-fg);
     border-bottom: 1px solid var(--border);
     font-size: 13px;
     font-weight: 600;
@@ -237,16 +448,33 @@ footer a {
     color: var(--accent-text);
 }
 
+.count {
+    margin-left: 2px;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-size: 12px;
+    line-height: 20px;
+}
+
 .card-body {
     padding: 20px;
 }
 
-.steps,
-.facts {
-    display: grid;
-    gap: 8px;
-    padding-left: 40px;
+.eyebrow {
+    display: inline-block;
+    margin-bottom: 6px;
+    color: var(--accent-text);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
 }
+
+/* ---------------------------------------------------------------------------
+   Buttons
+   ------------------------------------------------------------------------- */
 
 .button {
     display: inline-flex;
@@ -259,24 +487,51 @@ footer a {
     border-radius: var(--radius-sm);
     background: var(--accent);
     color: var(--accent-fg);
-    font: 600 14px/1 var(--font);
-    text-decoration: none;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
     white-space: nowrap;
     cursor: pointer;
+    transition: background var(--ease), border-color var(--ease), color var(--ease), box-shadow var(--ease),
+        transform var(--ease);
 }
 
 .button:hover {
     background: var(--accent-hover);
+    text-decoration: none;
+}
+
+.button:active {
+    transform: translateY(1px);
 }
 
 .button:disabled {
     opacity: 0.55;
     cursor: default;
+    transform: none;
+}
+
+.button-lg {
+    height: 44px;
+    padding: 0 20px;
+    font-size: 15px;
+}
+
+.button-small {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    gap: 6px;
+}
+
+.button-small .icon {
+    width: 14px;
+    height: 14px;
 }
 
 .button-secondary {
     background: var(--btn-bg);
-    color: var(--text);
+    color: var(--btn-fg);
 }
 
 .button-secondary:hover {
@@ -293,145 +548,276 @@ footer a {
     background: var(--danger-soft);
 }
 
-.button-small {
-    height: 30px;
-    padding: 0 10px;
+/* ---------------------------------------------------------------------------
+   Start page: hero in the app chrome, feature tiles
+   ------------------------------------------------------------------------- */
+
+.hero {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background:
+        radial-gradient(120% 140% at 100% 0%, hsl(var(--ah) 100% 45% / 0.35), transparent 55%),
+        radial-gradient(80% 120% at 0% 100%, hsl(var(--ah) 100% 40% / 0.18), transparent 60%),
+        var(--chrome-bg);
+    border: 1px solid var(--chrome-border);
+    box-shadow: var(--shadow-lg);
+    color: var(--chrome-fg);
+}
+
+/* A faint grid, as on the logs site. */
+.hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+        linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+    background-size: 32px 32px;
+    mask-image: linear-gradient(110deg, transparent 20%, #000 75%);
+    pointer-events: none;
+}
+
+.hero-body {
+    position: relative;
+    padding: 44px 40px 40px;
+    max-width: 640px;
+}
+
+.hero .eyebrow {
+    color: hsl(var(--ah), 90%, 70%);
+}
+
+.hero h1 {
+    font-size: 36px;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: #fff;
+    margin-bottom: 14px;
+}
+
+.lead {
+    font-size: 16px;
+    color: var(--chrome-fg);
+    opacity: 0.9;
+}
+
+.hero-note {
+    color: var(--chrome-fg-muted);
     font-size: 12px;
+    max-width: 520px;
 }
 
-.message-card {
-    padding: 48px 20px;
-    text-align: center;
+.features {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
 }
 
-.message-card h1 {
-    font-size: 22px;
+.feature {
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
 }
 
-.message-card p {
-    margin: 8px 0 20px;
+.feature h2 {
+    margin: 14px 0 6px;
 }
 
-.message-icon {
+.feature p {
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.feature-icon,
+.message-icon,
+.tune-row-icon {
     display: inline-flex;
-    margin-bottom: 12px;
-    padding: 14px;
-    border-radius: var(--radius-pill);
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-md);
     background: var(--accent-soft);
     color: var(--accent-text);
 }
 
+.feature-icon .icon,
 .message-icon .icon {
-    width: 24px;
-    height: 24px;
-}
-
-/* ---------------------------------------------------------------------------
-   Start page
-   ------------------------------------------------------------------------- */
-
-.hero {
-    padding: clamp(28px, 5vw, 44px) clamp(20px, 5vw, 40px);
-    border: 1px solid hsl(208, 10%, 24%);
-    border-radius: var(--radius-lg);
-    background:
-        radial-gradient(120% 140% at 100% 0%, hsl(203 100% 45% / 0.35), transparent 55%),
-        radial-gradient(80% 120% at 0% 100%, hsl(203 100% 40% / 0.18), transparent 60%),
-        hsl(208, 11%, 14%);
-    color: hsl(208, 14%, 88%);
-}
-
-.eyebrow {
-    color: hsl(203, 90%, 70%);
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-}
-
-.hero h1 {
-    margin: 6px 0 12px;
-    color: #fff;
-    font-size: clamp(26px, 5vw, 36px);
-    line-height: 1.15;
-    letter-spacing: -0.02em;
-}
-
-.lead {
-    max-width: 560px;
-    font-size: 16px;
+    width: 20px;
+    height: 20px;
 }
 
 .search {
     display: flex;
-    gap: 8px;
-    max-width: 560px;
+    gap: 10px;
+    margin: 24px 0 18px;
 }
 
-.hero .search {
-    margin-top: 22px;
-}
-
-.search input {
+.search input[type='search'] {
     flex: 1;
-    min-width: 0;
-    height: 38px;
-    padding: 0 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
+    height: 44px;
     /* Smaller, and phones zoom in on it. */
-    font: 16px var(--font);
-}
-
-.tune-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
-    gap: 12px;
-    list-style: none;
-}
-
-.tune-card {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    height: 100%;
-    padding: 14px 16px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    color: var(--text);
-    font-size: 13px;
-    text-decoration: none;
-    overflow-wrap: anywhere;
-}
-
-.tune-card:hover {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-}
-
-.tune-card strong {
     font-size: 16px;
 }
 
-.tune-pilot {
-    color: var(--accent-text);
-    font-weight: 600;
+.hero .button {
+    background: var(--chrome-accent);
+    color: #fff;
 }
 
-.tune-foot {
+.hero .button:hover {
+    background: var(--chrome-accent-hover);
+}
+
+.privacy {
+    max-width: 640px;
+    margin-inline: auto;
+    text-align: center;
+}
+
+/* ---------------------------------------------------------------------------
+   Fields
+   ------------------------------------------------------------------------- */
+
+input[type='search'],
+select {
+    display: block;
+    min-width: 0;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    transition: border-color var(--ease), box-shadow var(--ease);
+}
+
+input[type='search']:hover,
+select:hover {
+    border-color: var(--neutral-500);
+}
+
+input[type='search']:focus,
+select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+::placeholder {
+    color: var(--text-muted);
+    opacity: 0.75;
+}
+
+/* ---------------------------------------------------------------------------
+   Tune lists
+   ------------------------------------------------------------------------- */
+
+.tune-list {
+    list-style: none;
+    margin: 0;
+    padding: 6px;
+}
+
+.tune-row {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    gap: 8px;
-    margin-top: auto;
-    padding-top: 8px;
+    gap: 14px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    color: inherit;
+    transition: background var(--ease);
+}
+
+.tune-row:hover {
+    background: var(--surface-sunken);
+    text-decoration: none;
+}
+
+.tune-row-icon {
+    width: 36px;
+    height: 36px;
+}
+
+.tune-row-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+}
+
+.tune-title {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tune-row:hover .tune-title {
+    color: var(--accent-text);
+}
+
+.tune-meta {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.badge .icon {
+    width: 13px;
+    height: 13px;
+}
+
+.empty {
+    text-align: center;
+    padding: 28px 20px;
+}
+
+/* Error and message pages */
+
+.message-card .card-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 44px 24px;
+    text-align: center;
+}
+
+.message-card .button {
+    margin-top: 8px;
+}
+
+.message-icon {
+    margin-bottom: 4px;
 }
 
 /* ---------------------------------------------------------------------------
    Around the sheet
    ------------------------------------------------------------------------- */
+
+.facts {
+    display: grid;
+    gap: 8px;
+    padding-left: 20px;
+}
 
 .actions {
     display: flex;
@@ -452,23 +838,16 @@ footer a {
     color: inherit;
 }
 
-main > .cli {
-    max-width: none;
-}
-
-.cli .facts {
-    padding-left: 20px;
-}
-
 .cli pre {
-    max-height: 300px;
+    max-height: 520px;
     margin: 16px 0 0;
     padding: 14px 16px;
     overflow: auto;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg);
-    font: 12px/1.5 ui-monospace, Consolas, Menlo, monospace;
+    border-radius: var(--radius-md);
+    background: var(--chrome-bg);
+    color: var(--chrome-fg);
+    font: 12px/1.6 var(--font-mono);
 }
 
 .note,
@@ -492,16 +871,6 @@ main > .cli {
     align-items: center;
     gap: 10px;
     margin-top: 10px;
-}
-
-.report select {
-    height: 38px;
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
 }
 
 /* ---------------------------------------------------------------------------
@@ -535,7 +904,7 @@ main > .cli {
         radial-gradient(60% 620px at 100% 100%, hsl(203 100% 40% / 0.28), transparent 100%),
         hsl(208, 11%, 11%);
     color: var(--sheet-fg);
-    font: 14px/1.45 var(--font);
+    font: 14px/1.45 var(--font-ui);
     font-variant-numeric: tabular-nums;
 }
 
@@ -619,6 +988,11 @@ main > .cli {
     width: auto;
     height: 34px;
     margin-left: auto;
+}
+
+.sheet h2,
+.sheet h3 {
+    line-height: inherit;
 }
 
 /* "PID PROFILE 1 ————————" */
@@ -926,16 +1300,45 @@ main > .cli {
    Admin
    ------------------------------------------------------------------------- */
 
-.admin-intro {
-    display: grid;
-    gap: 10px;
+body:has(.wide) .navbar-inner,
+body:has(.wide) main,
+body:has(.wide) footer {
+    max-width: 1120px;
 }
 
-.sign-out {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-left: auto;
+.stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+}
+
+.stat {
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface-sunken);
+}
+
+.stat-label {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.stat-value {
+    margin-top: 2px;
+    font-size: 26px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The sheet needs more room. */
+body:has(.sheet) .navbar-inner,
+body:has(.sheet) main,
+body:has(.sheet) footer {
+    max-width: 1200px;
 }
 
 .admin-bar {
@@ -950,12 +1353,21 @@ main > .cli {
     background: var(--surface);
 }
 
-.admin-intro summary {
+.admin-confirm {
+    display: grid;
+    gap: 10px;
+}
+
+.admin-help {
+    margin-top: 16px;
+}
+
+.admin-help summary {
     cursor: pointer;
     color: var(--text-muted);
 }
 
-.admin-intro details .facts {
+.admin-help .facts {
     margin-top: 10px;
 }
 
@@ -964,7 +1376,6 @@ main > .cli {
     flex-wrap: wrap;
     align-items: flex-end;
     gap: 10px;
-    margin-top: 6px;
 }
 
 .admin-filter label {
@@ -983,13 +1394,7 @@ main > .cli {
 .admin-filter input,
 .admin-filter select {
     width: 100%;
-    height: 38px;
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
     color: var(--text);
-    font: inherit;
     font-size: 14px;
 }
 
@@ -1003,7 +1408,6 @@ main > .cli {
 }
 
 .admin-found h2 {
-    font-size: 16px;
     overflow-wrap: anywhere;
 }
 
@@ -1058,6 +1462,10 @@ main > .cli {
     border-top: 1px solid var(--border);
 }
 
+.admin-list li:hover {
+    background: var(--surface-sunken);
+}
+
 .admin-tune {
     flex: 1 1 260px;
     min-width: 0;
@@ -1097,4 +1505,70 @@ main > .cli {
 .tag-danger {
     background: var(--danger-soft);
     color: var(--danger);
+}
+
+/* ---------------------------------------------------------------------------
+   Small screens
+   ------------------------------------------------------------------------- */
+
+@media (max-width: 720px) {
+    .features {
+        grid-template-columns: 1fr;
+    }
+
+    .hero-body {
+        padding: 32px 22px 28px;
+    }
+
+    .hero h1 {
+        font-size: 28px;
+    }
+}
+
+@media (max-width: 560px) {
+    main {
+        padding: 16px 12px 32px;
+        gap: 14px;
+    }
+
+    .navbar-inner {
+        height: 52px;
+        padding: 0 12px;
+    }
+
+    .logo {
+        height: 22px;
+    }
+
+    .navbar-divider,
+    .navbar-title,
+    .wide-only,
+    .user-chip {
+        display: none;
+    }
+
+    .card-body {
+        padding: 16px;
+    }
+
+    .card-header {
+        padding: 12px 16px;
+    }
+
+    .actions .button {
+        flex: 1 1 auto;
+    }
+
+    .tune-row .badge {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
 }

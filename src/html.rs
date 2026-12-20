@@ -65,6 +65,12 @@ pub fn icon(name: &str) -> String {
         "file" => {
             r#"<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/>"#
         }
+        "logout" => {
+            r#"<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>"#
+        }
+        "github" => {
+            return r#"<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>"#.into();
+        }
         "x" => r#"<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>"#,
         "user" => r#"<circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 0 0-16 0"/>"#,
         "chip" => {
@@ -85,7 +91,7 @@ pub fn icon(name: &str) -> String {
 
 pub fn search_form(action: &str, query: &str) -> String {
     format!(
-        r#"<form class="search" action="{action}" role="search"><input type="search" name="q" value="{}" maxlength="100" placeholder="Helicopter, pilot or part" aria-label="Search tunes"><button class="button">{}<span>Search</span></button></form>"#,
+        r#"<form class="search" action="{action}" role="search"><input type="search" name="q" value="{}" maxlength="100" placeholder="Helicopter, pilot or part" aria-label="Search tunes"><button class="button button-lg">{}<span>Search</span></button></form>"#,
         escape(query),
         icon("search")
     )
@@ -105,8 +111,8 @@ pub struct Head {
     pub description: String,
     pub url: String,
     pub image: String,
-    /// Whether an admin is signed in, for the link in the header.
-    pub admin: bool,
+    /// The signed-in admin's GitHub login, for the header.
+    pub admin: Option<String>,
 }
 
 impl Head {
@@ -143,6 +149,21 @@ pub fn page(head: &Head, body: &str) -> String {
             image = escape(&head.image),
         );
     }
+    // Only the team has accounts, so this doesn't invite everyone to sign in.
+    let account = match &head.admin {
+        Some(login) => format!(
+            r#"<a class="nav-btn" href="/admin">{shield}<span class="wide-only">Admin</span></a><span class="user-chip">{github}{login}</span>
+<form method="post" action="/auth/logout"><button class="nav-icon" title="Sign out" aria-label="Sign out">{logout}</button></form>"#,
+            shield = icon("shield"),
+            github = icon("github"),
+            login = escape(login),
+            logout = icon("logout"),
+        ),
+        None => format!(
+            r#"<a class="nav-btn" href="/auth/login?next=/admin">{}<span>Team sign-in</span></a>"#,
+            icon("github")
+        ),
+    };
     format!(
         r#"<!doctype html>
 <html lang="en">
@@ -151,13 +172,16 @@ pub fn page(head: &Head, body: &str) -> String {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 {preview}<link rel="icon" href="/assets/favicon.png">
+<link rel="preload" href="/assets/opensans-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/opensans-semibold.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/style.css?v={version}">
 <script src="/assets/app.js?v={version}" defer></script>
 </head>
 <body>
 <header class="navbar">
 <div class="navbar-inner">
-<a href="/" class="brand"><img class="logo" src="/assets/logo.svg" alt="Rotorflight"><span class="navbar-divider"></span><span>Tunes</span></a>{admin}
+<a href="/" class="brand"><img class="logo" src="/assets/logo.svg" alt="Rotorflight"><span class="navbar-divider"></span><span class="navbar-title">Tunes</span></a>
+<nav class="account" aria-label="Account">{account}</nav>
 </div>
 </header>
 <main>
@@ -167,24 +191,18 @@ pub fn page(head: &Head, body: &str) -> String {
 <a href="https://www.rotorflight.org/">rotorflight.org</a>
 <a href="https://logs.rotorflight.org/">Blackbox Logs</a>
 <a href="https://github.com/rotorflight">GitHub</a>
-<a href="/admin">Team</a>
 </footer>
 </body>
 </html>
 "#,
         version = *ASSET_VERSION,
-        admin = if head.admin {
-            r#"<a class="navbar-link" href="/admin">Admin</a>"#
-        } else {
-            ""
-        },
     )
 }
 
 pub fn message_page(status: StatusCode, icon_name: &str, heading: &str, message: &str) -> Response {
     let body = format!(
-        r#"<section class="card message-card"><div class="message-icon">{icon}</div><h1>{heading}</h1>
-<p class="muted">{message}</p><a class="button" href="/">To the start page</a></section>"#,
+        r#"<section class="card message-card"><div class="card-body"><div class="message-icon">{icon}</div><h1>{heading}</h1>
+<p class="muted">{message}</p><a class="button" href="/">To the start page</a></div></section>"#,
         icon = icon(icon_name),
         heading = escape(heading),
         message = escape(message)

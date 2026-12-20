@@ -379,25 +379,29 @@ pub async fn page(
         )
     };
     let body = format!(
-        r#"<section class="card"><h1 class="card-header">{shield} Admin
-<form method="post" action="/auth/logout" class="sign-out"><span class="muted">{login}</span><button class="button button-small button-secondary">Sign out</button></form></h1>
-<div class="card-body admin-intro">
-<p>{total}, {last_day} in the last 24 hours, {reported} reported and undecided, {hidden} hidden.</p>
-<details><summary>How this works</summary><ul class="facts">
+        r#"<section class="card wide"><h1 class="card-header">{shield}Admin</h1><div class="card-body">
+<div class="stats">{stats}</div>
+<details class="admin-help"><summary>How this works</summary><ul class="facts">
 <li>An undecided report keeps a tune out of the search. An approved tune is not affected by further reports.</li>
 <li>Pro tunes are shown on the start page. Anyone can type in any pilot's name, so make sure the tune really is from that pilot. Tunes shared with their link only can't be chosen.</li>
 <li>The server cleans up by itself: hidden tunes after {hidden_days} days, and those nobody has opened for {unused_days} days.</li>
 <li>To clean up yourself, filter the list, then delete the selected tunes or all that were found. Deleting can't be undone. Pro tunes are left out; remove them from the pro tunes first.</li>
-</ul></details>
-{form}</div>
+</ul></details></div></section>
+<section class="card"><div class="card-header">{file}Tunes</div><div class="card-body">{form}</div>
 <div class="admin-found"><h2>{found}{description}</h2>{clear}</div>{bulk}
 <ul class="admin-list">{rows}</ul>{pager}</section>"#,
         shield = icon("shield"),
-        login = escape(&admin.login),
-        total = plural(totals.tunes, "tune"),
-        last_day = totals.last_day,
-        reported = totals.reported,
-        hidden = totals.hidden,
+        file = icon("file"),
+        stats = [
+            ("Tunes", totals.tunes),
+            ("Last 24 hours", totals.last_day),
+            ("Reported, undecided", totals.reported),
+            ("Hidden", totals.hidden),
+        ]
+        .map(|(label, n)| format!(
+            r#"<div class="stat"><div class="stat-label">{label}</div><div class="stat-value">{n}</div></div>"#
+        ))
+        .concat(),
         hidden_days = db::HIDDEN_DAYS,
         unused_days = db::UNUSED_DAYS,
         form = filter_form(&view),
@@ -413,12 +417,12 @@ pub async fn page(
             format!(": {}", escape(&description))
         },
     );
-    admin_page(&body)
+    admin_page(admin, &body)
 }
 
-fn admin_page(body: &str) -> Response {
+fn admin_page(admin: User, body: &str) -> Response {
     let head = html::Head {
-        admin: true,
+        admin: Some(admin.login),
         ..html::Head::titled("Admin")
     };
     ([(header::CACHE_CONTROL, "no-store")], Html(html::page(&head, body))).into_response()
@@ -493,7 +497,7 @@ pub async fn bulk(
                         .collect(),
                     fields: tunes.iter().map(|t| hidden("id", &t.id)).collect::<String>() + &hidden("confirmed", "1"),
                 }
-                .page(&view);
+                .page(admin, &view);
             }
             tunes
                 .iter()
@@ -519,7 +523,7 @@ pub async fn bulk(
                     names: Vec::new(),
                     fields: hidden("confirmed", &deletable.to_string()),
                 }
-                .page(&view);
+                .page(admin, &view);
             }
             db::delete_found(&conn, &filter)
         }
@@ -546,7 +550,7 @@ struct Confirm {
 }
 
 impl Confirm {
-    fn page(&self, view: &View) -> Response {
+    fn page(&self, admin: User, view: &View) -> Response {
         let count = plural(self.count, "tune");
         let mut facts = String::new();
         if !self.description.is_empty() {
@@ -570,15 +574,18 @@ impl Confirm {
                 self.action
             );
         }
-        admin_page(&format!(
-            r#"<section class="card"><h1 class="card-header">{icon} Delete {count}?</h1>
-<div class="card-body admin-intro">{facts}<form class="admin-actions" method="post" action="/admin/bulk">{view_fields}{fields}{delete}
+        admin_page(
+            admin,
+            &format!(
+                r#"<section class="card"><h1 class="card-header">{icon} Delete {count}?</h1>
+<div class="card-body admin-confirm">{facts}<form class="admin-actions" method="post" action="/admin/bulk">{view_fields}{fields}{delete}
 <a class="button button-secondary" href="{back}">Cancel</a></form></div></section>"#,
-            icon = icon("shield"),
-            view_fields = view.hidden_inputs(),
-            fields = self.fields,
-            back = escape(&view.url()),
-        ))
+                icon = icon("shield"),
+                view_fields = view.hidden_inputs(),
+                fields = self.fields,
+                back = escape(&view.url()),
+            ),
+        )
     }
 }
 

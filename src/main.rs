@@ -231,6 +231,10 @@ async fn asset(Path(name): Path<String>) -> Response {
         "favicon.png" => ("image/png", include_bytes!("../assets/favicon.png")),
         "opensans-regular.woff2" => ("font/woff2", include_bytes!("../assets/fonts/opensans-regular.woff2")),
         "opensans-semibold.woff2" => ("font/woff2", include_bytes!("../assets/fonts/opensans-semibold.woff2")),
+        "jetbrainsmono-regular.woff2" => (
+            "font/woff2",
+            include_bytes!("../assets/fonts/jetbrainsmono-regular.woff2"),
+        ),
         "opensans-bold.woff2" => ("font/woff2", include_bytes!("../assets/fonts/opensans-bold.woff2")),
         _ => return html::error_page(StatusCode::NOT_FOUND, "This page doesn't exist."),
     };
